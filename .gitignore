@@ -1,0 +1,7 @@
+bin/
+obj/
+decisions.tsv
+todo.md
+.audit/
+*.user
+*.suo

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PluginInfo notSyncedInMultiplayer="true">
+  <MainAssemblyInfo AssemblyPath="%ModDir%/bin/Client/BetterPerformance.Client.dll" Targets="Client" Platforms="Windows" />
+  <MainAssemblyInfo AssemblyPath="%ModDir%/bin/Linux/Client/BetterPerformance.Client.dll" Targets="Client" Platforms="Linux" />
+  <MainAssemblyInfo AssemblyPath="%ModDir%/bin/Server/BetterPerformance.Server.dll" Targets="Server" Platforms="Windows, Linux" />
+</PluginInfo>

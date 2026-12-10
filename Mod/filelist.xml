@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<contentpackage name="Better Performance" modversion="1.0.0" corepackage="False" gameversion="1.15.38.1">
+  <PluginInfo file="%ModDir%/PluginInfo.xml" />
+</contentpackage>

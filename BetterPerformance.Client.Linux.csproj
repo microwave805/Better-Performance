@@ -1,0 +1,65 @@
+<Project>
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>obj\LinuxClient\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>BetterPerformance.Client</AssemblyName>
+    <RootNamespace>BaroTurbo</RootNamespace>
+    <Version>1.0.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Company>microwave</Company>
+    <Authors>microwave</Authors>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <DefineConstants>$(DefineConstants);CLIENT;LINUX</DefineConstants>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>bin\Linux\Client\</OutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
+    <BarotraumaLinuxDir Condition="'$(BarotraumaLinuxDir)' == ''">$(HOME)/.local/share/Steam/steamapps/common/Barotrauma</BarotraumaLinuxDir>
+    <MonoGameLinuxDir Condition="'$(MonoGameLinuxDir)' == ''">$(BarotraumaLinuxDir)</MonoGameLinuxDir>
+    <BarotraumaSharedRefsDir Condition="'$(BarotraumaSharedRefsDir)' == ''">$(BarotraumaLinuxDir)</BarotraumaSharedRefsDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="GameVersion" Value="1.15.38.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Barotrauma">
+      <HintPath>$(BarotraumaLinuxDir)\Barotrauma.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="MonoGame.Framework.Linux.NetStandard">
+      <HintPath>$(MonoGameLinuxDir)\MonoGame.Framework.Linux.NetStandard.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BarotraumaCore">
+      <HintPath>$(BarotraumaSharedRefsDir)\BarotraumaCore.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="XNATypes">
+      <HintPath>$(BarotraumaSharedRefsDir)\XNATypes.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(BarotraumaSharedRefsDir)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="MonoMod.RuntimeDetour">
+      <HintPath>$(BarotraumaSharedRefsDir)\MonoMod.RuntimeDetour.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Farseer.NetStandard">
+      <HintPath>$(BarotraumaSharedRefsDir)\Farseer.NetStandard.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="System.Collections.Immutable">
+      <HintPath>$(BarotraumaSharedRefsDir)\System.Collections.Immutable.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>
