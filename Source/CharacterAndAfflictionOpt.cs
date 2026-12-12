@@ -124,8 +124,6 @@ internal sealed class CharacterAndAfflictionOpt : ITurboModule
     internal static long AiChatMessagesEmptyFastExits;
     internal static long CharacterHealthTargetLimbLookups;
     internal static long SkippedNullAttackerReduceAbility;
-    internal static long SkippedRemoteSightRange;
-    internal static long SkippedRemoteSoundRange;
     internal static long IsInteractableCalls;
     internal static long HasRequiredItemsCalls;
     internal static long HasAccessCalls;
@@ -484,31 +482,6 @@ internal sealed class CharacterAndAfflictionOpt : ITurboModule
         }
 
 #if CLIENT
-        try
-        {
-            MethodInfo? mUpdateSight = AccessTools.Method(typeof(Character), "UpdateSightRange", new[] { typeof(float) });
-            if (mUpdateSight != null)
-            {
-                harmony.Patch(
-                    mUpdateSight,
-                    prefix: new HarmonyMethod(typeof(CharacterAndAfflictionOpt), nameof(Pre_Character_UpdateSightRange)) { priority = Priority.Last });
-                count++;
-            }
-
-            MethodInfo? mUpdateSound = AccessTools.Method(typeof(Character), "UpdateSoundRange", new[] { typeof(float) });
-            if (mUpdateSound != null)
-            {
-                harmony.Patch(
-                    mUpdateSound,
-                    prefix: new HarmonyMethod(typeof(CharacterAndAfflictionOpt), nameof(Pre_Character_UpdateSoundRange)) { priority = Priority.Last });
-                count++;
-            }
-        }
-        catch (Exception ex)
-        {
-            BaroTurboPlugin.LogWarning($"CharacterAndAfflictionOpt (Sight/SoundRange) bind failed: {ex.Message}");
-        }
-
         try
         {
             MethodInfo? mUpdateSlot = AccessTools.Method(
@@ -906,8 +879,6 @@ internal sealed class CharacterAndAfflictionOpt : ITurboModule
         Interlocked.Exchange(ref AiChatMessagesEmptyFastExits, 0);
         Interlocked.Exchange(ref CharacterHealthTargetLimbLookups, 0);
         Interlocked.Exchange(ref SkippedNullAttackerReduceAbility, 0);
-        Interlocked.Exchange(ref SkippedRemoteSightRange, 0);
-        Interlocked.Exchange(ref SkippedRemoteSoundRange, 0);
         Interlocked.Exchange(ref IsInteractableCalls, 0);
         Interlocked.Exchange(ref HasRequiredItemsCalls, 0);
         Interlocked.Exchange(ref HasAccessCalls, 0);
@@ -949,9 +920,9 @@ internal sealed class CharacterAndAfflictionOpt : ITurboModule
 
     internal static string GetSummaryStatic() =>
 #if CLIENT
-        $"res={ResistanceChecks:N0} (emptySkip={ResistanceEmptyFastExits:N0}), stat={StatValueCalls:N0}, savedStat={SavedStatValueCalls:N0}, skipAffSe={AfflictionEffectsSkipped:N0}, interact={IsInteractableCalls:N0}, reqItems={HasRequiredItemsCalls:N0}, access={HasAccessCalls:N0}, ctrlMsgSkip={SkippedControllerUpdateMsg:N0}, attackers={UpdateAttackersCalls:N0} (empty={UpdateAttackersEmptyFastExits:N0}), aiChatSkip={AiChatMessagesEmptyFastExits:N0}, chLimb={CharacterHealthTargetLimbLookups:N0} (chUpdT={charHealthUpdateTranspilerApplied}), redSkip={SkippedNullAttackerReduceAbility:N0} (chRedT={charHealthReduceTranspilerApplied}), ctrlEquip={ControlEquippedItemCalls:N0} (ctrlT={controlTranspilerApplied}), invMove={MovingInventoryTransformUpdates:N0} (updT={updateTranspilerApplied}), remoteSight={SkippedRemoteSightRange:N0}, remoteSound={SkippedRemoteSoundRange:N0}, invHoldSkip={SkippedInventoryDualHoldChecks:N0} (slotT={invUpdateSlotTranspilerApplied}), eqHoldSkip={SkippedEquipButtonDualHoldChecks:N0} (eqT={equipButtonTranspilerApplied}), brokenScans={BrokenItemScans:N0} (hudT={hudBrokenItemsTranspilerApplied}), statusTipHit={StatusHudTooltipCacheHits:N0}/{StatusHudTooltipCacheHits + StatusHudTooltipCacheMisses:N0}, hiddenCntHit={StatusHudHiddenCountCacheHits:N0}, rmIcons={StatusHudRemoveIconsCalls:N0} (stHudT={statusHudTranspilerApplied}, rmT={statusHudRemoveIconsReplaced}), aimOff={ControlLocalAimOffsetCalls:N0} (skip={ControlLocalAimOffsetSkipped:N0}, locT={controlLocalTranspilerApplied}), invPrune={CharInvPruneCalls:N0} (invT={charInvUpdateTranspilerApplied}, slotInT={charInvSlotInputTranspilerApplied}), gsHud={GameScreenEquippedHudCalls:N0} (gsT={gameScreenUpdateTranspilerApplied}), sndCatSkip={SoundCategoryGainNoOpSkips:N0} (sndCat={soundCategoryGainPatched})";
+        $"res={ResistanceChecks:N0} (emptySkip={ResistanceEmptyFastExits:N0}), stat={StatValueCalls:N0}, savedStat={SavedStatValueCalls:N0}, skipAffSe={AfflictionEffectsSkipped:N0}, interact={IsInteractableCalls:N0}, reqItems={HasRequiredItemsCalls:N0}, access={HasAccessCalls:N0}, ctrlMsgSkip={SkippedControllerUpdateMsg:N0}, attackers={UpdateAttackersCalls:N0} (empty={UpdateAttackersEmptyFastExits:N0}), aiChatSkip={AiChatMessagesEmptyFastExits:N0}, chLimb={CharacterHealthTargetLimbLookups:N0} (chUpdT={charHealthUpdateTranspilerApplied}), redSkip={SkippedNullAttackerReduceAbility:N0} (chRedT={charHealthReduceTranspilerApplied}), ctrlEquip={ControlEquippedItemCalls:N0} (ctrlT={controlTranspilerApplied}), invMove={MovingInventoryTransformUpdates:N0} (updT={updateTranspilerApplied}), invHoldSkip={SkippedInventoryDualHoldChecks:N0} (slotT={invUpdateSlotTranspilerApplied}), eqHoldSkip={SkippedEquipButtonDualHoldChecks:N0} (eqT={equipButtonTranspilerApplied}), brokenScans={BrokenItemScans:N0} (hudT={hudBrokenItemsTranspilerApplied}), statusTipHit={StatusHudTooltipCacheHits:N0}/{StatusHudTooltipCacheHits + StatusHudTooltipCacheMisses:N0}, hiddenCntHit={StatusHudHiddenCountCacheHits:N0}, rmIcons={StatusHudRemoveIconsCalls:N0} (stHudT={statusHudTranspilerApplied}, rmT={statusHudRemoveIconsReplaced}), aimOff={ControlLocalAimOffsetCalls:N0} (skip={ControlLocalAimOffsetSkipped:N0}, locT={controlLocalTranspilerApplied}), invPrune={CharInvPruneCalls:N0} (invT={charInvUpdateTranspilerApplied}, slotInT={charInvSlotInputTranspilerApplied}), gsHud={GameScreenEquippedHudCalls:N0} (gsT={gameScreenUpdateTranspilerApplied}), sndCatSkip={SoundCategoryGainNoOpSkips:N0} (sndCat={soundCategoryGainPatched})";
 #else
-        $"res={ResistanceChecks:N0} (emptySkip={ResistanceEmptyFastExits:N0}), stat={StatValueCalls:N0}, savedStat={SavedStatValueCalls:N0}, skipAffSe={AfflictionEffectsSkipped:N0}, interact={IsInteractableCalls:N0}, reqItems={HasRequiredItemsCalls:N0}, access={HasAccessCalls:N0}, attackers={UpdateAttackersCalls:N0} (empty={UpdateAttackersEmptyFastExits:N0}), aiChatSkip={AiChatMessagesEmptyFastExits:N0}, chLimb={CharacterHealthTargetLimbLookups:N0} (chUpdT={charHealthUpdateTranspilerApplied}), redSkip={SkippedNullAttackerReduceAbility:N0} (chRedT={charHealthReduceTranspilerApplied}), ctrlEquip={ControlEquippedItemCalls:N0} (ctrlT={controlTranspilerApplied}), invMove={MovingInventoryTransformUpdates:N0} (updT={updateTranspilerApplied}), remoteSight={SkippedRemoteSightRange:N0}, remoteSound={SkippedRemoteSoundRange:N0}";
+        $"res={ResistanceChecks:N0} (emptySkip={ResistanceEmptyFastExits:N0}), stat={StatValueCalls:N0}, savedStat={SavedStatValueCalls:N0}, skipAffSe={AfflictionEffectsSkipped:N0}, interact={IsInteractableCalls:N0}, reqItems={HasRequiredItemsCalls:N0}, access={HasAccessCalls:N0}, attackers={UpdateAttackersCalls:N0} (empty={UpdateAttackersEmptyFastExits:N0}), aiChatSkip={AiChatMessagesEmptyFastExits:N0}, chLimb={CharacterHealthTargetLimbLookups:N0} (chUpdT={charHealthUpdateTranspilerApplied}), redSkip={SkippedNullAttackerReduceAbility:N0} (chRedT={charHealthReduceTranspilerApplied}), ctrlEquip={ControlEquippedItemCalls:N0} (ctrlT={controlTranspilerApplied}), invMove={MovingInventoryTransformUpdates:N0} (updT={updateTranspilerApplied})";
 #endif
 
     private static Func<AfflictionPrefab.Effect, int>? BuildGetResistanceForLength(FieldInfo resForField)
@@ -2111,28 +2082,6 @@ internal sealed class CharacterAndAfflictionOpt : ITurboModule
 
         return true;
     }
-
-#if CLIENT
-    private static bool Pre_Character_UpdateSightRange(Character __instance)
-    {
-        if (GameMain.NetworkMember is { IsClient: true } && !ReferenceEquals(__instance, Character.Controlled))
-        {
-            SkippedRemoteSightRange++;
-            return false;
-        }
-        return true;
-    }
-
-    private static bool Pre_Character_UpdateSoundRange(Character __instance)
-    {
-        if (GameMain.NetworkMember is { IsClient: true } && !ReferenceEquals(__instance, Character.Controlled))
-        {
-            SkippedRemoteSoundRange++;
-            return false;
-        }
-        return true;
-    }
-#endif
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void TryUseItem(Character c, Item item, float deltaTime)

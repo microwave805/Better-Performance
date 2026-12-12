@@ -19,8 +19,6 @@ internal static class VanillaMethodFingerprints
         ["Barotrauma.Character.GetStatValue(Barotrauma.StatTypes,System.Boolean)"] = 0x96798E8CCA18211CUL,
         ["Barotrauma.Character.UpdateAIChatMessages(System.Single)"] = 0x24EACDF91C339D27UL,
         ["Barotrauma.Character.UpdateAttackers(System.Single)"] = 0xC48C85A1424DA060UL,
-        ["Barotrauma.Character.UpdateSightRange(System.Single)"] = 0x0CD7F5A8C22E2599UL,
-        ["Barotrauma.Character.UpdateSoundRange(System.Single)"] = 0x3A96E7B1DAD5D4BCUL,
         ["Barotrauma.CharacterHUD.Draw(Microsoft.Xna.Framework.Graphics.SpriteBatch,Barotrauma.Character,Barotrauma.Camera)"] = 0xBB5A3442D067B774UL,
         ["Barotrauma.CharacterHealth.ApplyAfflictionStatusEffects(Barotrauma.ActionType)"] = 0xB41B697F1B7F03F9UL,
         ["Barotrauma.CharacterHealth.UpdateDamageReductions(System.Single)"] = 0x1BDF4CBA4EC9A009UL,

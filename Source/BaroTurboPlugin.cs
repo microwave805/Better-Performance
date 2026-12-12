@@ -50,7 +50,7 @@ internal readonly struct RuntimeStatusSnapshot
 public sealed class BaroTurboPlugin : IBarotraumaPlugin
 {
     internal const string DisplayName = "Better Performance";
-    internal const string Version = "1.0.0";
+    internal const string Version = "1.0.1";
 
     internal static IDebugConsole? ConsoleService;
     internal static IHarmonyProvider HarmonyProvider = null!;
