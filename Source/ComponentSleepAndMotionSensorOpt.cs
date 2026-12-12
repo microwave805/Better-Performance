@@ -1929,6 +1929,7 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
             return;
         }
 
+        signal.source ??= item;
         item.SendSignal(signal, conn);
     }
 
@@ -4536,23 +4537,31 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
                     outSig.value = string.IsNullOrEmpty(sigVal) || sigVal == "0" ? "1" : "0";
                     outSig.power = 0.0f;
                     Connection? notOut = targetMeta.SignalOutConn;
-                    if (notOut != null && outSig.stepsTaken < 5)
+                    if (notOut != null)
                     {
-                        if (MapEntitySparseLoopOpt.IsConnectionWired(notOut))
+                        if (outSig.stepsTaken < 5)
                         {
-                            SendSignalDirect(targetItem, outSig, notOut);
+                            if (MapEntitySparseLoopOpt.IsConnectionWired(notOut))
+                            {
+                                SendSignalDirect(targetItem, outSig, notOut);
+                            }
+                            else
+                            {
+                                if (targetItem.LastSentSignalRecipients.Count > 0)
+                                {
+                                    targetItem.LastSentSignalRecipients.Clear();
+                                }
+                                ref Signal lastSent = ref connectionLastSentRef!(notOut);
+                                if (MapEntitySparseLoopOpt.ShouldUpdateUnwiredSignal(targetItem) || !string.Equals(lastSent.value, outSig.value, StringComparison.Ordinal))
+                                {
+                                    lastSent = outSig;
+                                }
+                            }
                         }
                         else
                         {
-                            if (targetItem.LastSentSignalRecipients.Count > 0)
-                            {
-                                targetItem.LastSentSignalRecipients.Clear();
-                            }
-                            ref Signal lastSent = ref connectionLastSentRef!(notOut);
-                            if (MapEntitySparseLoopOpt.ShouldUpdateUnwiredSignal(targetItem) || !string.Equals(lastSent.value, outSig.value, StringComparison.Ordinal))
-                            {
-                                lastSent = outSig;
-                            }
+                            outSig.source ??= targetItem;
+                            targetItem.SendSignal(outSig, notOut);
                         }
                     }
                     notSetSignalReceived!(ic, true);
@@ -5103,8 +5112,9 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
                 meta.ActiveCondCompCountSnapshot = -1;
             }
             byte[] uKinds = meta.UpdateCompKinds;
+            int maxSteps = Math.Max(item.Components.Count, uCount);
 
-            for (int i = 0; i < uCount; i++)
+            for (int i = 0, steps = 0; i < uCount && steps < maxSteps; i++, steps++)
             {
                 ItemComponent ic = uComps[i];
                 bool isParentInactive = ic.InheritParentIsActive && ic.Parent is { IsActive: false };
@@ -5189,14 +5199,21 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
 #endif
                     }
                     condVal = itemConditionRef!(item);
+                }
+
+                int newUVer = compListVersionRef!(uComps);
+                if (newUVer != uVer)
+                {
+                    uVer = newUVer;
                     uCount = uComps.Count;
-                    int newUVer = compListVersionRef!(uComps);
-                    if (newUVer != uVer)
+                    meta.UpdateCompKinds = BuildUpdateCompKinds(uComps);
+                    meta.UpdateCompListVersion = uVer;
+                    meta.ActiveCondCompCountSnapshot = -1;
+                    uKinds = meta.UpdateCompKinds;
+                    if (!((uint)i < (uint)uCount && ReferenceEquals(uComps[i], ic)))
                     {
-                        uVer = newUVer;
-                        meta.UpdateCompKinds = BuildUpdateCompKinds(uComps);
-                        meta.UpdateCompListVersion = uVer;
-                        uKinds = meta.UpdateCompKinds;
+                        int newIdx = uComps.IndexOf(ic);
+                        i = newIdx >= 0 ? newIdx : i - 1;
                     }
                 }
             }

@@ -2532,7 +2532,10 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
             CachedGridEntry[] cg = cachedGrids;
             for (int i = 0; i < cg.Length; i++)
             {
-                if (ConnListVersion(cg[i].Grid.Connections) != cg[i].ConnListVersion)
+                GridInfo cachedGrid = cg[i].Grid;
+                if (!grids.TryGetValue(cachedGrid.ID, out GridInfo? liveGrid) ||
+                    !ReferenceEquals(liveGrid, cachedGrid) ||
+                    ConnListVersion(cachedGrid.Connections) != cg[i].ConnListVersion)
                 {
                     needGridRebuild = true;
                     break;
@@ -2929,6 +2932,7 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
             return;
         }
 
+        signal.source ??= item;
         item.SendSignal(signal, conn);
     }
 
@@ -3280,23 +3284,31 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
                     outSig.value = invVal;
                     outSig.power = 0.0f;
                     Connection? notOut = targetMeta.SignalOutConn;
-                    if (notOut != null && outSig.stepsTaken < 5)
+                    if (notOut != null)
                     {
-                        if (IsConnectionWired(notOut))
+                        if (outSig.stepsTaken < 5)
                         {
-                            SendSignalDirectFast(targetItem, outSig, notOut);
+                            if (IsConnectionWired(notOut))
+                            {
+                                SendSignalDirectFast(targetItem, outSig, notOut);
+                            }
+                            else
+                            {
+                                if (targetItem.LastSentSignalRecipients.Count > 0)
+                                {
+                                    targetItem.LastSentSignalRecipients.Clear();
+                                }
+                                ref Signal lastSent = ref ConnLastSent(notOut);
+                                if (ShouldUpdateUnwiredSignal(targetItem) || !string.Equals(lastSent.value, outSig.value, StringComparison.Ordinal))
+                                {
+                                    lastSent = outSig;
+                                }
+                            }
                         }
                         else
                         {
-                            if (targetItem.LastSentSignalRecipients.Count > 0)
-                            {
-                                targetItem.LastSentSignalRecipients.Clear();
-                            }
-                            ref Signal lastSent = ref ConnLastSent(notOut);
-                            if (ShouldUpdateUnwiredSignal(targetItem) || !string.Equals(lastSent.value, outSig.value, StringComparison.Ordinal))
-                            {
-                                lastSent = outSig;
-                            }
+                            outSig.source ??= targetItem;
+                            targetItem.SendSignal(outSig, notOut);
                         }
                     }
                     FastRecvSkips++;
@@ -5970,8 +5982,9 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
                 meta.UpdateCompListVersion = uVer;
             }
             UpdateSlot[] slots = meta.UpdateSlots;
+            int maxSteps = Math.Max(item.Components.Count, uCount);
 
-            for (int i = 0; i < uCount; i++)
+            for (int i = 0, steps = 0; i < uCount && steps < maxSteps; i++, steps++)
             {
                 ref UpdateSlot slot = ref slots[i];
                 ItemComponent ic = slot.Comp;
@@ -6145,14 +6158,20 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
                     }
 
                     condVal = ItemCondition(item);
-                    int newUVer = CompListVersion(uComps);
-                    if (newUVer != uVer)
+                }
+
+                int newUVer = CompListVersion(uComps);
+                if (newUVer != uVer)
+                {
+                    uVer = newUVer;
+                    uCount = uComps.Count;
+                    meta.UpdateSlots = BuildUpdateSlots(item, uComps);
+                    meta.UpdateCompListVersion = uVer;
+                    slots = meta.UpdateSlots;
+                    if (!((uint)i < (uint)uCount && ReferenceEquals(uComps[i], ic)))
                     {
-                        uVer = newUVer;
-                        uCount = uComps.Count;
-                        meta.UpdateSlots = BuildUpdateSlots(item, uComps);
-                        meta.UpdateCompListVersion = uVer;
-                        slots = meta.UpdateSlots;
+                        int newIdx = uComps.IndexOf(ic);
+                        i = newIdx >= 0 ? newIdx : i - 1;
                     }
                 }
             }

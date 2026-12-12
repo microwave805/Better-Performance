@@ -211,11 +211,22 @@ internal sealed class NetworkingOpt : ITurboModule
     [ThreadStatic] private static Segment<ServerNetSegment>[]? tlsServerSegments;
     [ThreadStatic] private static PooledSegmentReadMsg? tlsServerSegMsg;
 #elif SERVER
+    private const int PosPrioFairnessInterval = 3;
+    private const int PosPrioFairnessBatchSize = 2;
+
+    private sealed class PosQueueFairnessState
+    {
+        public readonly Dictionary<Entity, float> PrevRestLastSent = new();
+        public int StarveStreak;
+    }
+
     private static bool clientWriteIngameTranspilerApplied;
     private static readonly HashSet<Entity> posPrioSeen = new(128);
     private static readonly List<Entity> posPrioSubs = new(4);
     private static readonly List<Entity> posPrioPlayers = new(16);
     private static readonly List<Entity> posPrioRest = new(128);
+    private static readonly List<Entity> posPrioPromoted = new(PosPrioFairnessBatchSize);
+    private static ConditionalWeakTable<Queue<Entity>, PosQueueFairnessState>? posPrioFairness;
 #endif
 
     private static bool ensureBufTranspilerApplied;
@@ -1047,6 +1058,9 @@ internal sealed class NetworkingOpt : ITurboModule
         posPrioSubs.Clear();
         posPrioPlayers.Clear();
         posPrioRest.Clear();
+        posPrioPromoted.Clear();
+        posPrioFairness?.Clear();
+        posPrioFairness = null;
 #endif
     }
 
@@ -1090,6 +1104,9 @@ internal sealed class NetworkingOpt : ITurboModule
         posPrioSubs.Clear();
         posPrioPlayers.Clear();
         posPrioRest.Clear();
+        posPrioPromoted.Clear();
+        posPrioFairness?.Clear();
+        posPrioFairness = null;
 #endif
     }
 
@@ -5921,6 +5938,38 @@ internal sealed class NetworkingOpt : ITurboModule
         return false;
     }
 
+    private static float GetLastSentStamp(Dictionary<Entity, float>? map, Entity entity)
+    {
+        return map != null && map.TryGetValue(entity, out float ts) ? ts : float.NaN;
+    }
+
+    private static bool IsSameLastSentStamp(float a, float b)
+    {
+        return (float.IsNaN(a) && float.IsNaN(b)) || a == b;
+    }
+
+    private static bool IsCarriedOverUnsent(
+        PosQueueFairnessState fairness,
+        Dictionary<Entity, float>? positionUpdateLastSent,
+        Entity entity)
+    {
+        if (!fairness.PrevRestLastSent.TryGetValue(entity, out float prevTs))
+        {
+            return false;
+        }
+        return positionUpdateLastSent == null
+            || IsSameLastSentStamp(prevTs, GetLastSentStamp(positionUpdateLastSent, entity));
+    }
+
+    private static void ResetPosPrioFairness(Queue<Entity> queue)
+    {
+        if (posPrioFairness != null && posPrioFairness.TryGetValue(queue, out PosQueueFairnessState? state))
+        {
+            state.PrevRestLastSent.Clear();
+            state.StarveStreak = 0;
+        }
+    }
+
     internal static void ReorderPendingPositionUpdates(
         Queue<Entity> queue,
         Character? selfChar,
@@ -5928,9 +5977,14 @@ internal sealed class NetworkingOpt : ITurboModule
         bool hasViewPos,
         Vector2? secondaryViewPos,
         float nearbyDistSqr,
-        IReadOnlyList<Client>? connectedClients)
+        IReadOnlyList<Client>? connectedClients,
+        Dictionary<Entity, float>? positionUpdateLastSent = null)
     {
-        if (queue.Count <= 1) { return; }
+        if (queue.Count <= 1)
+        {
+            ResetPosPrioFairness(queue);
+            return;
+        }
 
         bool anyNonFlaggedClientChar = false;
         if (connectedClients != null)
@@ -5951,6 +6005,7 @@ internal sealed class NetworkingOpt : ITurboModule
         posPrioSubs.Clear();
         posPrioPlayers.Clear();
         posPrioRest.Clear();
+        posPrioPromoted.Clear();
 
         try
         {
@@ -5979,6 +6034,54 @@ internal sealed class NetworkingOpt : ITurboModule
                 }
             }
 
+            PosQueueFairnessState fairness = (posPrioFairness ??= new ConditionalWeakTable<Queue<Entity>, PosQueueFairnessState>()).GetOrCreateValue(queue);
+            if (posPrioRest.Count == 0)
+            {
+                fairness.PrevRestLastSent.Clear();
+                fairness.StarveStreak = 0;
+            }
+            else
+            {
+                bool anyCarriedOver = false;
+                if (fairness.PrevRestLastSent.Count > 0)
+                {
+                    for (int i = 0; i < posPrioRest.Count; i++)
+                    {
+                        if (IsCarriedOverUnsent(fairness, positionUpdateLastSent, posPrioRest[i]))
+                        {
+                            anyCarriedOver = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (anyCarriedOver)
+                {
+                    fairness.StarveStreak++;
+                }
+                else
+                {
+                    fairness.StarveStreak = 0;
+                }
+
+                if (fairness.StarveStreak >= PosPrioFairnessInterval)
+                {
+                    for (int i = 0; i < posPrioRest.Count && posPrioPromoted.Count < PosPrioFairnessBatchSize; i++)
+                    {
+                        Entity restEntity = posPrioRest[i];
+                        if (IsCarriedOverUnsent(fairness, positionUpdateLastSent, restEntity))
+                        {
+                            posPrioPromoted.Add(restEntity);
+                        }
+                    }
+                    fairness.StarveStreak = 0;
+                }
+            }
+
+            for (int i = 0; i < posPrioPromoted.Count; i++)
+            {
+                queue.Enqueue(posPrioPromoted[i]);
+            }
             if (selfEntity != null)
             {
                 queue.Enqueue(selfEntity);
@@ -5991,9 +6094,17 @@ internal sealed class NetworkingOpt : ITurboModule
             {
                 queue.Enqueue(posPrioPlayers[i]);
             }
+
+            fairness.PrevRestLastSent.Clear();
             for (int i = 0; i < posPrioRest.Count; i++)
             {
-                queue.Enqueue(posPrioRest[i]);
+                Entity restEntity = posPrioRest[i];
+                if (posPrioPromoted.Count > 0 && posPrioPromoted.Contains(restEntity))
+                {
+                    continue;
+                }
+                queue.Enqueue(restEntity);
+                fairness.PrevRestLastSent[restEntity] = GetLastSentStamp(positionUpdateLastSent, restEntity);
             }
         }
         finally
@@ -6002,14 +6113,20 @@ internal sealed class NetworkingOpt : ITurboModule
             posPrioSubs.Clear();
             posPrioPlayers.Clear();
             posPrioRest.Clear();
+            posPrioPromoted.Clear();
         }
     }
 
     public static void PrioritizePendingPositionUpdates(Client? c)
     {
-        if (c == null || c.NeedsMidRoundSync) { return; }
+        if (c == null) { return; }
         Queue<Entity>? queue = c.PendingPositionUpdates;
-        if (queue == null || queue.Count <= 1) { return; }
+        if (queue == null) { return; }
+        if (c.NeedsMidRoundSync || queue.Count <= 1)
+        {
+            ResetPosPrioFairness(queue);
+            return;
+        }
 
         Character? selfChar = c.Character;
         Vector2? spectatePos = c.SpectatePos;
@@ -6027,7 +6144,8 @@ internal sealed class NetworkingOpt : ITurboModule
             hasViewPos,
             secondaryViewPos,
             nearbyDist * nearbyDist,
-            GameMain.Server?.ConnectedClients);
+            GameMain.Server?.ConnectedClients,
+            c.PositionUpdateLastSent);
         FastPosUpdateReorders++;
     }
 
