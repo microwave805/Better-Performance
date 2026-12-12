@@ -2,6 +2,8 @@
 
 Performance optimization plugin for Barotrauma (Windows, Linux, and Server).
 
+[Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3854215692)
+
 ## Requirements
 
 Install these dependencies before you build the plugin:
