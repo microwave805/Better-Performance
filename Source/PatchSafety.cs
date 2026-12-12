@@ -12,9 +12,8 @@ internal enum PatchAllow : byte
     SoundproofWalls = 1 << 1,
     BaroTurboTranspilers = 1 << 2,
     RadioSelfLight = 1 << 3,
-    NeurotraumaController = 1 << 4,
-    NeurotraumaProstheticSlot = 1 << 5,
-    DhdSpriteStatesPostfix = 1 << 6,
+    NeurotraumaProstheticSlot = 1 << 4,
+    DhdSpriteStatesPostfix = 1 << 5,
 }
 
 internal static class PatchSafety
@@ -116,7 +115,6 @@ internal static class PatchSafety
         bool thirdPartyEnabled = ThirdPartyModFingerprintGuard.Enabled;
         bool allowSpw = (allow & PatchAllow.SoundproofWalls) != 0 && thirdPartyEnabled;
         bool allowRadio = (allow & PatchAllow.RadioSelfLight) != 0 && thirdPartyEnabled;
-        bool allowNtCtrl = (allow & PatchAllow.NeurotraumaController) != 0 && thirdPartyEnabled;
         bool allowNtProsthetic = (allow & PatchAllow.NeurotraumaProstheticSlot) != 0 && thirdPartyEnabled;
         bool allowDhdSpriteStates = (allow & PatchAllow.DhdSpriteStatesPostfix) != 0 && thirdPartyEnabled;
 
@@ -143,17 +141,6 @@ internal static class PatchSafety
                 ThirdPartyModFingerprintGuard.VerifyCSharpMethod("PatchSafety::RadioSelf.LightPrefix", p.PatchMethod))
             {
                 continue;
-            }
-            if (allowNtCtrl && owner == NeurotraumaOwner && p.PatchMethod != null)
-            {
-                string name = p.PatchMethod.Name;
-                if ((isPrefix && name == "SurgeryTableController_Update_Prefix" &&
-                     ThirdPartyModFingerprintGuard.VerifyCSharpMethod("PatchSafety::Neurotrauma.SurgeryTableController_Update_Prefix", p.PatchMethod)) ||
-                    (!isPrefix && name == "SurgeryTableController_Update_Postfix" &&
-                     ThirdPartyModFingerprintGuard.VerifyCSharpMethod("PatchSafety::Neurotrauma.SurgeryTableController_Update_Postfix", p.PatchMethod)))
-                {
-                    continue;
-                }
             }
             if (allowNtProsthetic && !isPrefix &&
                 owner == NeurotraumaOwner &&

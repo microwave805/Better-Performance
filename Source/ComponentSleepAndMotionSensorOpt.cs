@@ -1,21 +1,16 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using Barotrauma;
-using Barotrauma.Extensions;
 using Barotrauma.Items.Components;
 #if CLIENT
-using Barotrauma.Lights;
 using Barotrauma.Particles;
 using Barotrauma.Sounds;
-using Microsoft.Xna.Framework.Graphics;
 #endif
 using FarseerPhysics;
-using FarseerPhysics.Dynamics;
 using HarmonyLib;
 using Microsoft.Xna.Framework;
 
@@ -40,170 +35,11 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         public float ListenerX;
         public float ListenerY;
     }
-#endif
 
     private const double LoopingSoundRetryBackoffSeconds = 0.5;
     private const float SoundPosEpsSq = 1e-4f;
     private const float SoundGainEps = 1e-4f;
-
-    private enum FastCondKind : byte
-    {
-        Fallback = 0,
-        PowerTransferOverload = 1,
-        ItemConditionPercentage = 2,
-        PoweredVoltage = 3,
-        DockingPortDocked = 4,
-        PowerContainerRechargeRatio = 5,
-        PowerContainerCurrPower = 6,
-        ItemContainerNonBrokenCount = 7,
-        ItemCondition = 8,
-        ContainedItemConditionPercentage = 9,
-        ContainedItemCondition = 10,
-        ControllerState = 11,
-        EngineCurrentVolume = 12,
-        RepairableStressMult = 13,
-    }
-
-    private enum UpdateCompKind : byte
-    {
-        Other = 0,
-        Light = 1,
-        Repairable = 2,
-        Door = 3,
-        Vent = 4,
-        PowerTransfer = 5,
-        Relay = 6,
-        PowerContainer = 7,
-        MotionSensor = 8,
-        WaterDetector = 9,
-        Delay = 10,
-        BoolOp = 11,
-    }
-
-    private enum SignalRecvKind : byte
-    {
-        Generic = 0,
-        Door = 1,
-        Light = 2,
-        BoolOp = 3,
-        Not = 4,
-    }
-
-    private struct SignalRecvSlot
-    {
-        public ItemComponent Comp;
-        public SignalRecvKind Kind;
-    }
-
-    private struct FastActiveCond
-    {
-        public FastCondKind Kind;
-        public PropertyConditional Cond;
-        public ItemComponent? TargetComp;
-        public PropertyConditional.ComparisonOperatorType Op;
-        public float FloatVal;
-        public bool BoolVal;
-        public bool IsNotEquals;
-    }
-
-    private sealed class ItemFastMeta : ItemOwned
-    {
-        // Cached output connections (Item.connections dictionary is immutable after Item ctor)
-        public readonly Connection? StateOutConn;
-        public readonly Connection? ConditionOutConn;
-        public readonly Connection? SignalOutConn;
-        public readonly Connection? PowerValOutConn;
-        public readonly Connection? LoadValOutConn;
-        public readonly Connection? WaterPctConn;
-        public readonly Connection? HighPressureConn;
-        public readonly Connection? ChargeConn;
-        public readonly Connection? ChargePctConn;
-        public readonly Connection? ChargeRateConn;
-        public readonly Connection? FuelOutConn;
-        public readonly Connection? FuelPctLeftConn;
-
-        public ItemComponent[] StressComponents = Array.Empty<ItemComponent>();
-        public int StressCompCountSnapshot = -1;
-
-        public Vent[] IntakeVents = Array.Empty<Vent>();
-        public int LinkedListVersion = int.MinValue;
-
-        public bool PtNeedsRefreshConnections = true;
-        public int PrevRelayPowerInt = int.MinValue;
-        public string? PrevRelayPowerStr;
-        public int PrevRelayLoadInt = int.MinValue;
-        public string? PrevRelayLoadStr;
-
-        public int PrevPcPower = int.MinValue;
-        public string? PrevPcPowerStr;
-        public int PrevPcLoad = int.MinValue;
-        public string? PrevPcLoadStr;
-        public int PrevPcCharge = int.MinValue;
-        public string? PrevPcChargeStr;
-        public int PrevPcChargePct = int.MinValue;
-        public string? PrevPcChargePctStr;
-        public int PrevPcChargeRate = int.MinValue;
-        public string? PrevPcChargeRateStr;
-
-        public int PrevReactorPower = int.MinValue;
-        public string? PrevReactorPowerStr;
-        public int PrevReactorLoad = int.MinValue;
-        public string? PrevReactorLoadStr;
-        public int PrevReactorFuel = int.MinValue;
-        public string? PrevReactorFuelStr;
-        public int PrevReactorFuelPct = int.MinValue;
-        public string? PrevReactorFuelPctStr;
-
-        public FastActiveCond[]?[]? ActiveCondsBySlot;
-        public int ActiveCondCompCountSnapshot = -1;
-
-        public byte[] UpdateCompKinds = Array.Empty<byte>();
-        public int UpdateCompListVersion = int.MinValue;
-
-        // Pre-filtered & classified Signal receivers (skips Holdable/ConnectionPanel/Repairable no-ops)
-        public SignalRecvSlot[] SignalReceivers = Array.Empty<SignalRecvSlot>();
-        public int AllCompListVersion = int.MinValue;
-
-#if CLIENT
-        public LightComponent? CachedLightOwner;
-        public bool LightTransformInitialized;
-        public Vector2 LastLightItemPos;
-        public float LastLightItemRot;
-        public float LastLightRot;
-        public float LastLightScale;
-        public SpriteEffects LastLightSpriteEffects;
-        public Vector2 LastLightOffset;
-        public bool LastLightFlippedX;
-        public bool LastLightFlippedY;
-        public Color LastAppliedLightColor;
-        public float LastAppliedBrightness = -1f;
-        public bool LastAppliedLightEnabled;
-
-        public bool RepEmitterRangeComputed;
-        public float RepMinEmitterCond;
-        public float RepMaxEmitterCond;
-        public int RepEmitterCountSnapshot = -1;
 #endif
-
-        public ItemFastMeta(Item item, Dictionary<string, Connection>? conns) : base(item)
-        {
-            if (conns != null)
-            {
-                conns.TryGetValue("state_out", out StateOutConn);
-                conns.TryGetValue("condition_out", out ConditionOutConn);
-                conns.TryGetValue("signal_out", out SignalOutConn);
-                conns.TryGetValue("power_value_out", out PowerValOutConn);
-                conns.TryGetValue("load_value_out", out LoadValOutConn);
-                conns.TryGetValue("water_%", out WaterPctConn);
-                conns.TryGetValue("high_pressure", out HighPressureConn);
-                conns.TryGetValue("charge", out ChargeConn);
-                conns.TryGetValue("charge_%", out ChargePctConn);
-                conns.TryGetValue("charge_rate", out ChargeRateConn);
-                conns.TryGetValue("fuel_out", out FuelOutConn);
-                conns.TryGetValue("fuel_percentage_left", out FuelPctLeftConn);
-            }
-        }
-    }
 
     private sealed class TargetIdTagCache
     {
@@ -290,7 +126,7 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
 
     private delegate bool MsReadSignalDelegate(ItemComponent ms, out string? signalOut);
     private delegate bool MsStepTimerAndReadScanDelegate(ItemComponent ms, float deltaTime, ref MotionSensorScanState scan);
-    private delegate bool MsStepAndReadAllDelegate(ItemComponent ms, float deltaTime, out string? signalOut, out bool motionDetected, ref MotionSensorScanState scan);
+    private delegate bool MsStepAndReadAllDelegate(ItemComponent ms, float deltaTime, out string? signalOut, ref MotionSensorScanState scan);
 
 #if CLIENT
     private sealed class SoundRetryState
@@ -356,99 +192,13 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "applyFireEffects")]
     private static extern ref bool ExplosionApplyFireEffects(Explosion explosion);
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "connectedSubs")]
-    private static extern ref HashSet<Submarine> SubConnectedSubs(Submarine sub);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "prevAvailableFuel")]
-    private static extern ref float ReactorPrevAvailableFuel(ReactorBase reactor);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "lastUserWasTryingToBlowUpReactor")]
-    private static extern ref bool ReactorLastUserTryingToBlowUp(ReactorBase reactor);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "unsentChanges")]
-    private static extern ref bool ReactorUnsentChanges(ReactorBase reactor);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "lastUser")]
-    private static extern ref Character? ReactorLastUser(ReactorBase reactor);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "autoTemp")]
-    private static extern ref bool ReactorAutoTemp(ReactorBase reactor);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_LastAIUser")]
-    private static extern void ReactorSetLastAIUser(ReactorBase reactor, Character? value);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_PowerGenerationRate")]
-    private static extern float ReactorGetPowerGenRate(ReactorBase reactor);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_PowerGenerationRate")]
-    private static extern void ReactorSetPowerGenRate(ReactorBase reactor, float value);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_OutputControlRate")]
-    private static extern float ReactorGetOutputControlRate(ReactorBase reactor);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_OutputControlRate")]
-    private static extern void ReactorSetOutputControlRate(ReactorBase reactor, float value);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_TargetPowerGenerationRate")]
-    private static extern float ReactorGetTargetPowerGenRate(ReactorBase reactor);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_TargetPowerGenerationRate")]
-    private static extern void ReactorSetTargetPowerGenRate(ReactorBase reactor, float value);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_TargetOutputControlRate")]
-    private static extern float ReactorGetTargetOutputControlRate(ReactorBase reactor);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_TargetOutputControlRate")]
-    private static extern void ReactorSetTargetOutputControlRate(ReactorBase reactor, float value);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_PowerGenerationRateWhenPoweredDown")]
-    private static extern float ReactorGetPowerGenRateWhenDown(ReactorBase reactor);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_OutputRateWhenPoweredDown")]
-    private static extern float ReactorGetOutputRateWhenDown(ReactorBase reactor);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "GetCurrentFuelConsumption")]
-    private static extern float ReactorGetCurrentFuelConsumption(ReactorBase reactor, float deltaTime);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "GetMaxOutput")]
-    private static extern float ReactorGetMaxOutput(ReactorBase reactor);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "UpdateNetworkEvents")]
-    private static extern void ReactorUpdateNetworkEvents(ReactorBase reactor, float deltaTime);
-
-#if CLIENT
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "UpdateGraphs")]
-    private static extern void ReactorUpdateGraphs(ReactorBase reactor, float deltaTime);
-#endif
-
-    private static readonly string[] SmallIntStrings = BuildSmallIntStrings(101);
-
-    private static string[] BuildSmallIntStrings(int count)
-    {
-        var arr = new string[count];
-        for (int i = 0; i < count; i++) { arr[i] = i.ToString(); }
-        return arr;
-    }
-
-    private delegate Signal SignalFactoryDelegate(string value, int stepsTaken, Character? sender, Item? source, float power, float strength);
-    private static SignalFactoryDelegate? makeSignal;
-
-    private static bool noExternalSignalPatches;
     private static bool canDirectItemApplySE;
     private static bool canDirectItemApplySEs;
     private static bool canDirectItemCompApplySEs;
-    private static uint directUpdateMask;
-    private static uint directRecvMask;
 
-    private static MethodInfo? trackedItemSendMethod;
-    private static MethodInfo? trackedConnSendMethod;
     private static MethodInfo? trackedItemApplySEMethod;
     private static MethodInfo? trackedItemApplySEsMethod;
     private static MethodInfo? trackedItemCompApplySEsMethod;
-    private static MethodInfo? trackedReactorBaseUpdateMethod;
-    private static bool canFastReactorBase;
-    private static readonly MethodInfo?[] trackedCompUpdateMethods = new MethodInfo?[12];
-    private static readonly MethodInfo?[] trackedCompRecvMethods = new MethodInfo?[5];
 #if CLIENT
     private static MethodInfo? trackedPlaySoundMethod;
     private static MethodInfo? trackedUpdateSoundsMethod;
@@ -460,36 +210,11 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
     private static bool canFastItemLabelScroll;
 #endif
 
-    private static AccessTools.FieldRef<Item, Dictionary<string, Connection>?>? itemConnectionsRef;
-    private static AccessTools.FieldRef<Item, bool[]>? itemHasStatusEffectsRef;
-    private static AccessTools.FieldRef<Item, List<ItemComponent>>? itemUpdateableCompsRef;
-    private static AccessTools.FieldRef<Item, ConcurrentQueue<float>?>? itemImpactQueueRef;
-    private static AccessTools.FieldRef<Item, bool>? itemIsDroppedStackOwnerRef;
-    private static AccessTools.FieldRef<Item, List<Item>?>? itemDroppedStackRef;
-    private static AccessTools.FieldRef<Item, AITarget?>? itemAiTargetRef;
-    private static AccessTools.FieldRef<Item, Inventory?>? itemParentInventoryRef;
-    private static AccessTools.FieldRef<Item, bool>? itemHasInWaterSERef;
-    private static AccessTools.FieldRef<Item, bool>? itemHasNotInWaterSERef;
-    private static AccessTools.FieldRef<Item, bool>? itemInWaterRef;
-    private static AccessTools.FieldRef<Item, bool>? itemInWaterProofContainerRef;
-    private static AccessTools.FieldRef<Item, bool>? itemTransformDirtyRef;
     private static AccessTools.FieldRef<Item, float>? itemConditionRef;
     private static AccessTools.FieldRef<Item, List<ISerializableEntity>>? itemTargetsRef;
     private static AccessTools.FieldRef<Item, List<ISerializableEntity>>? itemAllPropertyObjectsRef;
     private static AccessTools.FieldRef<Item, Dictionary<ActionType, List<StatusEffect>>?>? itemStatusEffectListsRef;
     private static AccessTools.FieldRef<ItemComponent, Dictionary<ActionType, List<StatusEffect>>?>? icStatusEffectListsRef;
-    private static Action<Item, float>? callItemUpdateNetPosition;
-    private static Action<Item>? callItemApplyWaterForces;
-#if CLIENT
-    private static Action<Item>? callItemSplash;
-    private static Action<Item>? callItemClearPositionBuffer;
-#endif
-
-    private static AccessTools.FieldRef<Connection, HashSet<Wire>>? connectionWiresRef;
-    private static AccessTools.FieldRef<Connection, Signal>? connectionLastSentRef;
-    private static AccessTools.FieldRef<Connection, Signal>? connectionLastRecvRef;
-    private static AccessTools.FieldRef<Connection, bool>? connectionEnumeratingWiresRef;
-    private static AccessTools.FieldRef<Connection, HashSet<Wire>>? connectionRemovedWiresRef;
 
     private static AccessTools.FieldRef<Inventory, Inventory.ItemSlot[]>? inventorySlotsRef;
     private static AccessTools.FieldRef<Inventory.ItemSlot, List<Item>>? itemSlotItemsRef;
@@ -499,117 +224,10 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
     private static Func<StatusEffect, object?>? getTargetIdentifiers;
     private static Func<object, Identifier, bool>? targetIdSetContains;
 
-    private static AccessTools.FieldRef<Powered, Connection?>? poweredPowerInRef;
-    private static AccessTools.FieldRef<Powered, List<Connection>>? poweredPowerOutsRef;
-    private static AccessTools.FieldRef<Powered, float>? poweredVoltageRef;
-    private static AccessTools.FieldRef<Powered, float>? poweredMinVoltageRef;
-    private static AccessTools.FieldRef<Powered, float>? poweredCurrPowerConsumptionRef;
-#if CLIENT
-    private static AccessTools.FieldRef<Powered, RoundSound?>? poweredPowerOnSoundRef;
-    private static AccessTools.FieldRef<Powered, bool>? poweredPowerOnSoundPlayedRef;
-#endif
-
-    private static AccessTools.FieldRef<List<MapEntity>, int>? linkedListVersionRef;
-    private static AccessTools.FieldRef<List<ItemComponent>, int>? compListVersionRef;
-
-    private static AccessTools.FieldRef<Door, bool>? doorIsBrokenRef;
-    private static AccessTools.FieldRef<Door, bool>? doorIsOpenRef;
-    private static AccessTools.FieldRef<Door, float>? doorOpenStateRef;
-    private static AccessTools.FieldRef<Door, float>? doorLastOpenStateRef;
-    private static AccessTools.FieldRef<Door, float>? doorToggleCooldownRef;
-    private static AccessTools.FieldRef<Door, float>? doorDamageSoundCooldownRef;
-    private static AccessTools.FieldRef<Door, Gap?>? doorLinkedGapRef;
-#if CLIENT
-    private static AccessTools.FieldRef<Door, float>? doorShakeTimerRef;
-    private static AccessTools.FieldRef<Door, Vector2>? doorShakePosRef;
-    private static AccessTools.FieldRef<Door, float>? doorLastConvexHullStateRef;
-#endif
-
-    private static AccessTools.FieldRef<LightComponent, float>? lightBrightnessRef;
-    private static AccessTools.FieldRef<LightComponent, Turret?>? lightTurretRef;
-#if CLIENT
-    private static AccessTools.FieldRef<LightComponent, float>? lightColorMultiplierRef;
-    private static Action<LightComponent>? callLightSetTransform;
-    private static Action<LightComponent, bool, float>? callLightSetState;
-#endif
-
-    private static AccessTools.FieldRef<Repairable, bool>? repairableIsTinkeringRef;
-    private static AccessTools.FieldRef<Repairable, int>? repairablePrevSentCondRef;
-    private static AccessTools.FieldRef<Repairable, string?>? repairableCondSignalRef;
-    private static AccessTools.FieldRef<Repairable, int>? repairableUpdateDetCounterRef;
-    private static AccessTools.FieldRef<Repairable, float>? repairableForceDetTimerRef;
-    private static AccessTools.FieldRef<Repairable, float>? repairableStressMultRef;
-    private static Action<Repairable, float>? callRepairableUpdateDeterioration;
-    private static Type? deteriorateUnderStressType;
-    private static Func<ItemComponent, float>? getStressCurrentStress;
-#if CLIENT
-    private static Type? tutorialModeType;
-    private static AccessTools.FieldRef<Repairable, List<ParticleEmitter>>? repairableEmittersRef;
-    private static AccessTools.FieldRef<Repairable, List<Vector2>>? repairableEmitterRangesRef;
-    private static AccessTools.FieldRef<Repairable, SoundChannel?>? repairableSoundChannelRef;
-    private static AccessTools.FieldRef<Repairable, Repairable.FixActions>? repairableReqActionRef;
-#endif
-
-    private static Type? motionSensorType;
     private static MsReadSignalDelegate? msReadSignal;
     private static MsStepTimerAndReadScanDelegate? msStepTimerAndReadScan;
     private static MsStepAndReadAllDelegate? msStepAndReadAll;
     private static Action<ItemComponent, bool>? msSetMotionDetected;
-
-    private static AccessTools.FieldRef<Vent, float>? ventOxygenFlowRef;
-    private static AccessTools.FieldRef<Vent, float>? ventOxygenFlowFromOthersRef;
-    private static AccessTools.FieldRef<Vent, bool>? ventHasAutoLinkedRef;
-    private static AccessTools.FieldRef<Vent, double>? ventLastOxygenFlowTimeRef;
-    private static AccessTools.FieldRef<Vent, float>? ventSmoothedFlowRef;
-    private static Action<Vent>? callVentLinkToVents;
-
-    private static AccessTools.FieldRef<PowerTransfer, Dictionary<Connection, bool>>? ptConnDirtyRef;
-    private static AccessTools.FieldRef<PowerTransfer, bool>? ptIsBrokenRef;
-    private static AccessTools.FieldRef<PowerTransfer, float>? ptPowerLoadRef;
-    private static AccessTools.FieldRef<PowerTransfer, float>? ptExtraLoadRef;
-    private static AccessTools.FieldRef<PowerTransfer, float>? ptExtraLoadSetTimeRef;
-    private static AccessTools.FieldRef<PowerTransfer, int>? ptPrevSentPowerRef;
-    private static AccessTools.FieldRef<PowerTransfer, string?>? ptPowerSignalRef;
-    private static AccessTools.FieldRef<PowerTransfer, int>? ptPrevSentLoadRef;
-    private static AccessTools.FieldRef<PowerTransfer, string?>? ptLoadSignalRef;
-    private static Action<PowerTransfer>? callPtRefreshConnections;
-    private static Action<PowerTransfer, float>? callPtUpdateOvervoltage;
-
-    private static Type? relayType;
-    private static Func<PowerTransfer, bool>? relayGetIsOn;
-
-    private static Type? waterDetectorType;
-    private static Func<ItemComponent, int>? wdGetPrevPct;
-    private static Action<ItemComponent, int>? wdSetPrevPct;
-    private static Func<ItemComponent, string?>? wdGetPctSig;
-    private static Action<ItemComponent, string?>? wdSetPctSig;
-    private static Func<ItemComponent, bool>? wdGetIsInWater;
-    private static Action<ItemComponent, bool>? wdSetIsInWater;
-    private static Func<ItemComponent, float>? wdGetDelay;
-    private static Action<ItemComponent, float>? wdSetDelay;
-    private static Func<ItemComponent, string?>? wdGetOutput;
-    private static Func<ItemComponent, string?>? wdGetFalseOutput;
-
-    private static AccessTools.FieldRef<PowerContainer, float>? pcAdjustedCapRef;
-    private static AccessTools.FieldRef<PowerContainer, float>? pcChargeRef;
-    private static AccessTools.FieldRef<PowerContainer, float>? pcLastSentChargeRef;
-    private static AccessTools.FieldRef<PowerContainer, float>? pcRechargeSpeedRef;
-    private static AccessTools.FieldRef<PowerContainer, float>? pcMaxRechargeSpeedRef;
-    private static AccessTools.FieldRef<PowerContainer, bool>? pcIsRunningRef;
-
-    private static Type? delayType;
-    private static Func<ItemComponent, int>? delayGetQueueCount;
-    private static Action<ItemComponent, Connection>? delayStepAndSend;
-
-    private static Type? boolOpType;
-    private static Func<ItemComponent, float[]>? boolOpGetTimeSince;
-    private static Func<ItemComponent, float>? boolOpGetTimeFrame;
-    private static Func<ItemComponent, Character?[]>? boolOpGetSenders;
-    private static Func<ItemComponent, string?>? boolOpGetOutput;
-    private static Func<ItemComponent, string?>? boolOpGetFalseOutput;
-    private static Func<ItemComponent, int, bool>? boolOpCallGetOutput;
-    private static Type? notCompType;
-    private static Action<ItemComponent, bool>? notSetSignalReceived;
 
 #if CLIENT
     private static AccessTools.FieldRef<ItemComponent, bool[]>? icHasSoundsOfTypeRef;
@@ -643,7 +261,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
     private static SoundTickSnapshot soundTickSnap = new SoundTickSnapshot { Gen = -1 };
 #endif
 
-    private static readonly ItemIdTable<ItemFastMeta> itemMetaTable = new();
     private static SimplePhysVelEntry[] simplePhysVelByCharId = Array.Empty<SimplePhysVelEntry>();
     private static ConditionalWeakTable<object, TargetIdTagCache>? targetIdTagCache;
 #if CLIENT
@@ -660,27 +277,15 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
 
     private static bool patched;
     private static int patchedCount;
+    private static MethodInfo? trackedMotionSensorUpdate;
 
     internal static int PtDirtyEpoch;
-    internal static long DoorSteadyHits;
-    internal static long LightSteadyHits;
-    internal static long RepairableFastHits;
     internal static long MotionSensorFastScans;
     internal static long MotionSensorBroadphaseSkips;
-    internal static long VentCachedHits;
-    internal static long PowerTransferFastHits;
-    internal static long RelayFastHits;
-    internal static long WaterDetectorFastHits;
-    internal static long PowerContainerFastHits;
-    internal static long BoolDelayFastHits;
-    internal static long ConnFastSends;
     internal static long DirectSignalBypasses;
-    internal static long NoopReceiverSkips;
     internal static long ItemApplySEFastHits;
     internal static long ItemCompApplySEsFastHits;
-    internal static long ItemFastCondHits;
     internal static long ExplosionItemLoopSkips;
-    internal static long ReactorBaseFastHits;
     internal static bool ExplosionTranspilerApplied;
 #if CLIENT
     internal static long ClientSoundRetryThrottled;
@@ -691,6 +296,11 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
 
     public string Name => "ComponentSleepAndMotionSensorOpt";
     public int PatchedCount => patchedCount;
+
+    public IEnumerable<MethodBase> GetExtraFingerprintedMethods()
+    {
+        if (trackedMotionSensorUpdate != null) { yield return trackedMotionSensorUpdate; }
+    }
 
 #if CLIENT
     private static void ClearSoundproofWallsRangeBindings()
@@ -829,11 +439,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
 
     private static void RefreshExternalPatchMasks()
     {
-        noExternalSignalPatches = trackedItemSendMethod != null &&
-                                  trackedConnSendMethod != null &&
-                                  PatchSafety.HasOnlyKnownPatches(trackedItemSendMethod, PatchAllow.LuaCs) &&
-                                  PatchSafety.HasOnlyKnownPatches(trackedConnSendMethod, PatchAllow.LuaCs);
-
         canDirectItemApplySE = trackedItemApplySEMethod != null &&
                                PatchSafety.HasOnlyKnownPatches(trackedItemApplySEMethod, PatchAllow.LuaCs) &&
                                itemTargetsRef != null &&
@@ -856,37 +461,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
                                     PatchSafety.HasOnlyKnownPatches(trackedItemCompApplySEsMethod, PatchAllow.LuaCs) &&
                                     icStatusEffectListsRef != null &&
                                     itemConditionRef != null;
-
-        uint uMask = 0;
-        for (int k = 1; k < trackedCompUpdateMethods.Length; k++)
-        {
-            MethodInfo? m = trackedCompUpdateMethods[k];
-#if CLIENT
-            PatchAllow allow = k == (int)UpdateCompKind.Light
-                ? PatchAllow.LuaCs | PatchAllow.RadioSelfLight
-                : PatchAllow.LuaCs;
-            bool allowed = PatchSafety.HasOnlyKnownPatches(m, allow);
-#else
-            bool allowed = PatchSafety.HasOnlyKnownPatches(m, PatchAllow.LuaCs);
-#endif
-            if (m != null && allowed)
-            {
-                uMask |= 1u << k;
-            }
-        }
-        directUpdateMask = uMask;
-
-        uint rMask = 0;
-        for (int k = 1; k < trackedCompRecvMethods.Length; k++)
-        {
-            MethodInfo? m = trackedCompRecvMethods[k];
-            if (m != null && PatchSafety.HasOnlyKnownPatches(m, PatchAllow.LuaCs))
-            {
-                rMask |= 1u << k;
-            }
-        }
-        directRecvMask = rMask;
-        canFastReactorBase = PatchSafety.HasOnlyKnownPatches(trackedReactorBaseUpdateMethod, PatchAllow.LuaCs);
 #if CLIENT
         canFastClientPlaySound = PatchSafety.HasOnlyKnownPatches(
             trackedPlaySoundMethod,
@@ -929,7 +503,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
 
         int count = 0;
 
-        itemMetaTable.Init();
         simplePhysVelByCharId = new SimplePhysVelEntry[512];
         targetIdTagCache = new ConditionalWeakTable<object, TargetIdTagCache>();
 #if CLIENT
@@ -948,15 +521,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
 
         try
         {
-            makeSignal = BuildMakeSignal();
-
-            itemConnectionsRef = AccessTools.FieldRefAccess<Item, Dictionary<string, Connection>?>("connections");
-            connectionWiresRef = AccessTools.FieldRefAccess<Connection, HashSet<Wire>>("wires");
-            connectionLastSentRef = AccessTools.FieldRefAccess<Connection, Signal>("<LastSentSignal>k__BackingField");
-            connectionLastRecvRef = AccessTools.FieldRefAccess<Connection, Signal>("<LastReceivedSignal>k__BackingField");
-            connectionEnumeratingWiresRef = AccessTools.FieldRefAccess<Connection, bool>("enumeratingWires");
-            connectionRemovedWiresRef = AccessTools.FieldRefAccess<Connection, HashSet<Wire>>("removedWires");
-
             inventorySlotsRef = AccessTools.FieldRefAccess<Inventory, Inventory.ItemSlot[]>("slots");
             itemSlotItemsRef = AccessTools.FieldRefAccess<Inventory.ItemSlot, List<Item>>("items");
             FieldInfo? ownInvField = AccessTools.Field(typeof(Item), nameof(Item.OwnInventories));
@@ -965,18 +529,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
                 getOwnInventoriesCount = BuildGetOwnInventoriesCount(ownInvField);
                 getOwnInventoryAt = BuildGetOwnInventoryAt(ownInvField);
             }
-
-            poweredPowerInRef = AccessTools.FieldRefAccess<Powered, Connection?>("powerIn");
-            poweredPowerOutsRef = AccessTools.FieldRefAccess<Powered, List<Connection>>("powerOuts");
-            poweredVoltageRef = AccessTools.FieldRefAccess<Powered, float>("voltage");
-            poweredMinVoltageRef = AccessTools.FieldRefAccess<Powered, float>("minVoltage");
-            poweredCurrPowerConsumptionRef = AccessTools.FieldRefAccess<Powered, float>("currPowerConsumption");
-            compListVersionRef = AccessTools.FieldRefAccess<List<ItemComponent>, int>("_version");
-#if CLIENT
-            poweredPowerOnSoundRef = AccessTools.FieldRefAccess<Powered, RoundSound?>("powerOnSound");
-            poweredPowerOnSoundPlayedRef = AccessTools.FieldRefAccess<Powered, bool>("powerOnSoundPlayed");
-#endif
-            linkedListVersionRef = AccessTools.FieldRefAccess<List<MapEntity>, int>("_version");
         }
         catch (Exception ex)
         {
@@ -1004,138 +556,17 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
 
         try
         {
-            doorIsBrokenRef = AccessTools.FieldRefAccess<Door, bool>("isBroken");
-            doorIsOpenRef = AccessTools.FieldRefAccess<Door, bool>("isOpen");
-            doorOpenStateRef = AccessTools.FieldRefAccess<Door, float>("openState");
-            doorLastOpenStateRef = AccessTools.FieldRefAccess<Door, float>("lastOpenState");
-            doorToggleCooldownRef = AccessTools.FieldRefAccess<Door, float>("toggleCooldownTimer");
-            doorDamageSoundCooldownRef = AccessTools.FieldRefAccess<Door, float>("damageSoundCooldown");
-            doorLinkedGapRef = AccessTools.FieldRefAccess<Door, Gap?>("linkedGap");
-#if CLIENT
-            doorShakeTimerRef = AccessTools.FieldRefAccess<Door, float>("shakeTimer");
-            doorShakePosRef = AccessTools.FieldRefAccess<Door, Vector2>("shakePos");
-            doorLastConvexHullStateRef = AccessTools.FieldRefAccess<Door, float>("lastConvexHullState");
-#endif
-            MethodInfo? mDoorUpdate = AccessTools.Method(typeof(Door), nameof(Door.Update), new[] { typeof(float), typeof(Camera) });
-            if (mDoorUpdate != null && makeSignal != null && itemConnectionsRef != null && connectionWiresRef != null && connectionLastSentRef != null)
-            {
-                harmony.Patch(mDoorUpdate, prefix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Pre_Door_Update)) { priority = Priority.Last });
-                count++;
-            }
-        }
-        catch (Exception ex)
-        {
-            BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (Door) bind failed: {ex.Message}");
-        }
-
-        try
-        {
-            lightBrightnessRef = AccessTools.FieldRefAccess<LightComponent, float>("lightBrightness");
-            lightTurretRef = AccessTools.FieldRefAccess<LightComponent, Turret?>("turret");
-            bool lightClientReady = true;
-#if CLIENT
-            lightColorMultiplierRef = AccessTools.FieldRefAccess<LightComponent, float>("lightColorMultiplier");
-            MethodInfo? mLightTransform = AccessTools.Method(typeof(LightComponent), "SetLightSourceTransformProjSpecific", Type.EmptyTypes);
-            MethodInfo? mLightState = AccessTools.Method(typeof(LightComponent), "SetLightSourceState", new[] { typeof(bool), typeof(float) });
-            if (mLightTransform != null) { callLightSetTransform = (Action<LightComponent>)Delegate.CreateDelegate(typeof(Action<LightComponent>), mLightTransform); }
-            if (mLightState != null) { callLightSetState = (Action<LightComponent, bool, float>)Delegate.CreateDelegate(typeof(Action<LightComponent, bool, float>), mLightState); }
-            lightClientReady = lightColorMultiplierRef != null && callLightSetTransform != null && callLightSetState != null &&
-                               poweredPowerOnSoundRef != null && poweredPowerOnSoundPlayedRef != null;
-#endif
-            MethodInfo? mLightUpdate = AccessTools.Method(typeof(LightComponent), nameof(LightComponent.Update), new[] { typeof(float), typeof(Camera) });
-            if (mLightUpdate != null && lightBrightnessRef != null && lightTurretRef != null && lightClientReady)
-            {
-                harmony.Patch(mLightUpdate, prefix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Pre_LightComponent_Update)) { priority = Priority.Last });
-                count++;
-            }
-        }
-        catch (Exception ex)
-        {
-            BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (LightComponent) bind failed: {ex.Message}");
-        }
-
-        try
-        {
-            repairableIsTinkeringRef = AccessTools.FieldRefAccess<Repairable, bool>("isTinkering");
-            repairablePrevSentCondRef = AccessTools.FieldRefAccess<Repairable, int>("prevSentConditionValue");
-            repairableCondSignalRef = AccessTools.FieldRefAccess<Repairable, string?>("conditionSignal");
-            repairableUpdateDetCounterRef = AccessTools.FieldRefAccess<Repairable, int>("updateDeteriorationCounter");
-            repairableForceDetTimerRef = AccessTools.FieldRefAccess<Repairable, float>("<ForceDeteriorationTimer>k__BackingField");
-            repairableStressMultRef = AccessTools.FieldRefAccess<Repairable, float>("<StressDeteriorationMultiplier>k__BackingField");
-            MethodInfo? mUpdateDet = AccessTools.Method(typeof(Repairable), "UpdateDeterioration", new[] { typeof(float) });
-            if (mUpdateDet != null)
-            {
-                callRepairableUpdateDeterioration = (Action<Repairable, float>)Delegate.CreateDelegate(typeof(Action<Repairable, float>), mUpdateDet);
-            }
-            deteriorateUnderStressType = AccessTools.TypeByName("Barotrauma.Items.Components.IDeteriorateUnderStress");
-            if (deteriorateUnderStressType != null)
-            {
-                getStressCurrentStress = BuildGetCurrentStress(deteriorateUnderStressType);
-            }
-            bool repClientReady = true;
-#if CLIENT
-            tutorialModeType = AccessTools.TypeByName("Barotrauma.TutorialMode");
-            repairableEmittersRef = AccessTools.FieldRefAccess<Repairable, List<ParticleEmitter>>("particleEmitters");
-            repairableEmitterRangesRef = AccessTools.FieldRefAccess<Repairable, List<Vector2>>("particleEmitterConditionRanges");
-            repairableSoundChannelRef = AccessTools.FieldRefAccess<Repairable, SoundChannel?>("repairSoundChannel");
-            repairableReqActionRef = AccessTools.FieldRefAccess<Repairable, Repairable.FixActions>("requestStartFixAction");
-            repClientReady = repairableEmittersRef != null && repairableEmitterRangesRef != null && repairableSoundChannelRef != null && repairableReqActionRef != null;
-#endif
-            MethodInfo? mRepUpdate = AccessTools.Method(typeof(Repairable), nameof(Repairable.Update), new[] { typeof(float), typeof(Camera) });
-            if (mRepUpdate != null && callRepairableUpdateDeterioration != null && deteriorateUnderStressType != null && getStressCurrentStress != null && repClientReady)
-            {
-                harmony.Patch(mRepUpdate, prefix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Pre_Repairable_Update)) { priority = Priority.Last });
-                count++;
-            }
-        }
-        catch (Exception ex)
-        {
-            BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (Repairable) bind failed: {ex.Message}");
-        }
-
-        try
-        {
-            motionSensorType = AccessTools.TypeByName("Barotrauma.Items.Components.MotionSensor");
+            Type? motionSensorType = AccessTools.TypeByName("Barotrauma.Items.Components.MotionSensor");
             if (motionSensorType != null)
             {
+                trackedMotionSensorUpdate = AccessTools.Method(motionSensorType, nameof(ItemComponent.Update), new[] { typeof(float), typeof(Camera) });
                 BindMotionSensorDelegates(motionSensorType);
                 msSetMotionDetected = MakeFieldSetter<ItemComponent, bool>(motionSensorType, "<MotionDetected>k__BackingField");
-
-                MethodInfo? mMsUpdate = AccessTools.Method(motionSensorType, nameof(ItemComponent.Update), new[] { typeof(float), typeof(Camera) });
-                if (mMsUpdate != null && msReadSignal != null && msStepTimerAndReadScan != null && msSetMotionDetected != null)
-                {
-                    harmony.Patch(mMsUpdate, prefix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Pre_MotionSensor_Update)) { priority = Priority.Last });
-                    count++;
-                }
             }
         }
         catch (Exception ex)
         {
             BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (MotionSensor) bind failed: {ex.Message}");
-        }
-
-        try
-        {
-            ventOxygenFlowRef = AccessTools.FieldRefAccess<Vent, float>("oxygenFlow");
-            ventOxygenFlowFromOthersRef = AccessTools.FieldRefAccess<Vent, float>("oxygenFlowFromOtherVents");
-            ventHasAutoLinkedRef = AccessTools.FieldRefAccess<Vent, bool>("hasAutomaticallyLinkedToVents");
-            ventLastOxygenFlowTimeRef = AccessTools.FieldRefAccess<Vent, double>("LastOxygenFlowTime");
-            ventSmoothedFlowRef = AccessTools.FieldRefAccess<Vent, float>("<SmoothedTotalOxygenFlow>k__BackingField");
-            MethodInfo? mLinkToVents = AccessTools.Method(typeof(Vent), "LinkToVents", Type.EmptyTypes);
-            if (mLinkToVents != null)
-            {
-                callVentLinkToVents = (Action<Vent>)Delegate.CreateDelegate(typeof(Action<Vent>), mLinkToVents);
-            }
-            MethodInfo? mVentUpdate = AccessTools.Method(typeof(Vent), nameof(Vent.Update), new[] { typeof(float), typeof(Camera) });
-            if (mVentUpdate != null && callVentLinkToVents != null && linkedListVersionRef != null)
-            {
-                harmony.Patch(mVentUpdate, prefix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Pre_Vent_Update)) { priority = Priority.Last });
-                count++;
-            }
-        }
-        catch (Exception ex)
-        {
-            BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (Vent) bind failed: {ex.Message}");
         }
 
         try
@@ -1207,168 +638,22 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
 
         try
         {
-            ptConnDirtyRef = AccessTools.FieldRefAccess<PowerTransfer, Dictionary<Connection, bool>>("connectionDirty");
-            ptIsBrokenRef = AccessTools.FieldRefAccess<PowerTransfer, bool>("isBroken");
-            ptPowerLoadRef = AccessTools.FieldRefAccess<PowerTransfer, float>("powerLoad");
-            ptExtraLoadRef = AccessTools.FieldRefAccess<PowerTransfer, float>("extraLoad");
-            ptExtraLoadSetTimeRef = AccessTools.FieldRefAccess<PowerTransfer, float>("extraLoadSetTime");
-            ptPrevSentPowerRef = AccessTools.FieldRefAccess<PowerTransfer, int>("prevSentPowerValue");
-            ptPowerSignalRef = AccessTools.FieldRefAccess<PowerTransfer, string?>("powerSignal");
-            ptPrevSentLoadRef = AccessTools.FieldRefAccess<PowerTransfer, int>("prevSentLoadValue");
-            ptLoadSignalRef = AccessTools.FieldRefAccess<PowerTransfer, string?>("loadSignal");
-
-            MethodInfo? mRefresh = AccessTools.Method(typeof(PowerTransfer), "RefreshConnections", Type.EmptyTypes);
-            if (mRefresh != null) { callPtRefreshConnections = (Action<PowerTransfer>)Delegate.CreateDelegate(typeof(Action<PowerTransfer>), mRefresh); }
-            MethodInfo? mOvervoltage = AccessTools.Method(typeof(PowerTransfer), "UpdateOvervoltage", new[] { typeof(float) });
-            if (mOvervoltage != null) { callPtUpdateOvervoltage = (Action<PowerTransfer, float>)Delegate.CreateDelegate(typeof(Action<PowerTransfer, float>), mOvervoltage); }
-
             MethodInfo? mSetAllDirty = AccessTools.Method(typeof(PowerTransfer), nameof(PowerTransfer.SetAllConnectionsDirty), Type.EmptyTypes);
             MethodInfo? mSetOneDirty = AccessTools.Method(typeof(PowerTransfer), nameof(PowerTransfer.SetConnectionDirty), new[] { typeof(Connection) });
-            MethodInfo? mPtUpdate = AccessTools.Method(typeof(PowerTransfer), nameof(PowerTransfer.Update), new[] { typeof(float), typeof(Camera) });
-
-            if (mSetAllDirty != null && mSetOneDirty != null && mPtUpdate != null &&
-                callPtRefreshConnections != null && callPtUpdateOvervoltage != null)
+            if (mSetAllDirty != null)
             {
                 harmony.Patch(mSetAllDirty, postfix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Post_PowerTransfer_MarkDirty)));
+                count++;
+            }
+            if (mSetOneDirty != null)
+            {
                 harmony.Patch(mSetOneDirty, postfix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Post_PowerTransfer_MarkDirty)));
-                harmony.Patch(mPtUpdate, prefix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Pre_PowerTransfer_Update)) { priority = Priority.Last });
-                count += 3;
-            }
-
-            relayType = AccessTools.TypeByName("Barotrauma.Items.Components.RelayComponent");
-            if (relayType != null && callPtRefreshConnections != null && mSetAllDirty != null && mSetOneDirty != null)
-            {
-                relayGetIsOn = MakeFieldGetter<PowerTransfer, bool>(relayType, "isOn");
-                MethodInfo? mRelayUpdate = AccessTools.Method(relayType, nameof(ItemComponent.Update), new[] { typeof(float), typeof(Camera) });
-                if (mRelayUpdate != null && relayGetIsOn != null)
-                {
-                    harmony.Patch(mRelayUpdate, prefix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Pre_RelayComponent_Update)) { priority = Priority.Last });
-                    count++;
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (PowerTransfer/Relay) bind failed: {ex.Message}");
-        }
-
-        try
-        {
-            waterDetectorType = AccessTools.TypeByName("Barotrauma.Items.Components.WaterDetector");
-            if (waterDetectorType != null)
-            {
-                wdGetPrevPct = MakeFieldGetter<ItemComponent, int>(waterDetectorType, "prevSentWaterPercentageValue");
-                wdSetPrevPct = MakeFieldSetter<ItemComponent, int>(waterDetectorType, "prevSentWaterPercentageValue");
-                wdGetPctSig = MakeFieldGetter<ItemComponent, string?>(waterDetectorType, "waterPercentageSignal");
-                wdSetPctSig = MakeFieldSetter<ItemComponent, string?>(waterDetectorType, "waterPercentageSignal");
-                wdGetIsInWater = MakeFieldGetter<ItemComponent, bool>(waterDetectorType, "isInWater");
-                wdSetIsInWater = MakeFieldSetter<ItemComponent, bool>(waterDetectorType, "isInWater");
-                wdGetDelay = MakeFieldGetter<ItemComponent, float>(waterDetectorType, "stateSwitchDelay");
-                wdSetDelay = MakeFieldSetter<ItemComponent, float>(waterDetectorType, "stateSwitchDelay");
-                wdGetOutput = MakeFieldGetter<ItemComponent, string?>(waterDetectorType, "output");
-                wdGetFalseOutput = MakeFieldGetter<ItemComponent, string?>(waterDetectorType, "falseOutput");
-
-                MethodInfo? mWdUpdate = AccessTools.Method(waterDetectorType, nameof(ItemComponent.Update), new[] { typeof(float), typeof(Camera) });
-                if (mWdUpdate != null && wdGetPrevPct != null && wdSetPrevPct != null && wdGetPctSig != null && wdSetPctSig != null &&
-                    wdGetIsInWater != null && wdSetIsInWater != null && wdGetDelay != null && wdSetDelay != null &&
-                    wdGetOutput != null && wdGetFalseOutput != null)
-                {
-                    harmony.Patch(mWdUpdate, prefix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Pre_WaterDetector_Update)) { priority = Priority.Last });
-                    count++;
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (WaterDetector) bind failed: {ex.Message}");
-        }
-
-        try
-        {
-            pcAdjustedCapRef = AccessTools.FieldRefAccess<PowerContainer, float>("adjustedCapacity");
-            pcChargeRef = AccessTools.FieldRefAccess<PowerContainer, float>("charge");
-            pcLastSentChargeRef = AccessTools.FieldRefAccess<PowerContainer, float>("lastSentCharge");
-            pcRechargeSpeedRef = AccessTools.FieldRefAccess<PowerContainer, float>("rechargeSpeed");
-            pcMaxRechargeSpeedRef = AccessTools.FieldRefAccess<PowerContainer, float>("maxRechargeSpeed");
-            pcIsRunningRef = AccessTools.FieldRefAccess<PowerContainer, bool>("isRunning");
-
-            MethodInfo? mPcUpdate = AccessTools.Method(typeof(PowerContainer), nameof(PowerContainer.Update), new[] { typeof(float), typeof(Camera) });
-            if (mPcUpdate != null)
-            {
-                harmony.Patch(mPcUpdate, prefix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Pre_PowerContainer_Update)) { priority = Priority.Last });
                 count++;
             }
         }
         catch (Exception ex)
         {
-            BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (PowerContainer) bind failed: {ex.Message}");
-        }
-
-        try
-        {
-            delayType = AccessTools.TypeByName("Barotrauma.Items.Components.DelayComponent");
-            if (delayType != null)
-            {
-                FieldInfo? qField = AccessTools.Field(delayType, "signalQueue");
-                MethodInfo? mDelayUpdate = AccessTools.Method(delayType, nameof(ItemComponent.Update), new[] { typeof(float), typeof(Camera) });
-                if (qField != null && mDelayUpdate != null)
-                {
-                    delayGetQueueCount = BuildDelayGetQueueCount(delayType, qField);
-                    delayStepAndSend = BuildDelayStepAndSend(delayType, qField);
-                    if (delayGetQueueCount != null && delayStepAndSend != null)
-                    {
-                        harmony.Patch(mDelayUpdate, prefix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Pre_DelayComponent_Update)) { priority = Priority.Last });
-                        count++;
-                    }
-                }
-            }
-
-            boolOpType = AccessTools.TypeByName("Barotrauma.Items.Components.BooleanOperatorComponent");
-            if (boolOpType != null)
-            {
-                boolOpGetTimeSince = MakeFieldGetter<ItemComponent, float[]>(boolOpType, "timeSinceReceived");
-                boolOpGetTimeFrame = MakeFieldGetter<ItemComponent, float>(boolOpType, "timeFrame");
-                boolOpGetSenders = MakeFieldGetter<ItemComponent, Character?[]>(boolOpType, "signalSender");
-                boolOpGetOutput = MakeFieldGetter<ItemComponent, string?>(boolOpType, "output");
-                boolOpGetFalseOutput = MakeFieldGetter<ItemComponent, string?>(boolOpType, "falseOutput");
-                MethodInfo? mGetOut = AccessTools.Method(boolOpType, "GetOutput", new[] { typeof(int) });
-                if (mGetOut != null) { boolOpCallGetOutput = BuildBoolOpCallGetOutput(boolOpType, mGetOut); }
-                MethodInfo? mBoolOpUpdate = AccessTools.Method(boolOpType, nameof(ItemComponent.Update), new[] { typeof(float), typeof(Camera) });
-                if (mBoolOpUpdate != null && boolOpGetTimeSince != null && boolOpGetTimeFrame != null &&
-                    boolOpGetSenders != null && boolOpGetOutput != null && boolOpGetFalseOutput != null && boolOpCallGetOutput != null)
-                {
-                    harmony.Patch(mBoolOpUpdate, prefix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Pre_BooleanOperator_Update)) { priority = Priority.Last });
-                    count++;
-                }
-            }
-
-            notCompType = AccessTools.TypeByName("Barotrauma.Items.Components.NotComponent");
-            if (notCompType != null)
-            {
-                notSetSignalReceived = MakeFieldSetter<ItemComponent, bool>(notCompType, "signalReceived");
-            }
-        }
-        catch (Exception ex)
-        {
-            BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (Delay/BoolOp) bind failed: {ex.Message}");
-        }
-
-        try
-        {
-            MethodInfo? mConnSend = AccessTools.Method(typeof(Connection), nameof(Connection.SendSignal), new[] { typeof(Signal) });
-            MethodInfo? mItemSend = AccessTools.Method(typeof(Item), nameof(Item.SendSignal), new[] { typeof(Signal), typeof(Connection) });
-            if (mConnSend != null && connectionWiresRef != null && connectionLastSentRef != null &&
-                connectionLastRecvRef != null && connectionEnumeratingWiresRef != null && connectionRemovedWiresRef != null)
-            {
-                harmony.Patch(mConnSend, prefix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Pre_Connection_SendSignal)) { priority = Priority.Last });
-                count++;
-                trackedItemSendMethod = mItemSend;
-                trackedConnSendMethod = mConnSend;
-            }
-        }
-        catch (Exception ex)
-        {
-            BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (Connection.SendSignal) bind failed: {ex.Message}");
+            BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (PowerTransfer) bind failed: {ex.Message}");
         }
 
         try
@@ -1383,47 +668,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         catch (Exception ex)
         {
             BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (ContainedNonBrokenItemCount) bind failed: {ex.Message}");
-        }
-
-        try
-        {
-            itemHasStatusEffectsRef = AccessTools.FieldRefAccess<Item, bool[]>("hasStatusEffectsOfType");
-            itemUpdateableCompsRef = AccessTools.FieldRefAccess<Item, List<ItemComponent>>("updateableComponents");
-            itemImpactQueueRef = AccessTools.FieldRefAccess<Item, ConcurrentQueue<float>?>("impactQueue");
-            itemIsDroppedStackOwnerRef = AccessTools.FieldRefAccess<Item, bool>("isDroppedStackOwner");
-            itemDroppedStackRef = AccessTools.FieldRefAccess<Item, List<Item>?>("droppedStack");
-            itemAiTargetRef = AccessTools.FieldRefAccess<Item, AITarget?>("aiTarget");
-            itemParentInventoryRef = AccessTools.FieldRefAccess<Item, Inventory?>("parentInventory");
-            itemHasInWaterSERef = AccessTools.FieldRefAccess<Item, bool>("hasInWaterStatusEffects");
-            itemHasNotInWaterSERef = AccessTools.FieldRefAccess<Item, bool>("hasNotInWaterStatusEffects");
-            itemInWaterRef = AccessTools.FieldRefAccess<Item, bool>("inWater");
-            itemInWaterProofContainerRef = AccessTools.FieldRefAccess<Item, bool>("inWaterProofContainer");
-            itemTransformDirtyRef = AccessTools.FieldRefAccess<Item, bool>("transformDirty");
-            itemConditionRef ??= AccessTools.FieldRefAccess<Item, float>("condition");
-
-            MethodInfo? mUpdNetPos = AccessTools.Method(typeof(Item), "UpdateNetPosition", new[] { typeof(float) });
-            if (mUpdNetPos != null) { callItemUpdateNetPosition = (Action<Item, float>)Delegate.CreateDelegate(typeof(Action<Item, float>), mUpdNetPos); }
-            MethodInfo? mApplyWater = AccessTools.Method(typeof(Item), "ApplyWaterForces", Type.EmptyTypes);
-            if (mApplyWater != null) { callItemApplyWaterForces = (Action<Item>)Delegate.CreateDelegate(typeof(Action<Item>), mApplyWater); }
-
-            bool itemClientReady = true;
-#if CLIENT
-            MethodInfo? mSplash = AccessTools.Method(typeof(Item), "Splash", Type.EmptyTypes);
-            if (mSplash != null) { callItemSplash = (Action<Item>)Delegate.CreateDelegate(typeof(Action<Item>), mSplash); }
-            FieldInfo? posBufField = AccessTools.Field(typeof(Item), "positionBuffer");
-            if (posBufField != null) { callItemClearPositionBuffer = BuildClearListField<Item>(posBufField, "BaroTurbo_ClearItemPositionBuffer"); }
-            itemClientReady = callItemSplash != null && callItemClearPositionBuffer != null;
-#endif
-            MethodInfo? mItemUpdate = AccessTools.Method(typeof(Item), nameof(Item.Update), new[] { typeof(float), typeof(Camera) });
-            if (mItemUpdate != null && callItemUpdateNetPosition != null && callItemApplyWaterForces != null && itemClientReady)
-            {
-                harmony.Patch(mItemUpdate, prefix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Pre_Item_Update)) { priority = Priority.Last });
-                count++;
-            }
-        }
-        catch (Exception ex)
-        {
-            BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (Item.Update) bind failed: {ex.Message}");
         }
 
 #if SERVER
@@ -1531,41 +775,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
             BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (Explosion.Explode) bind failed: {ex.Message}");
         }
 
-        try
-        {
-            MethodInfo? mReactorUpdate = AccessTools.Method(typeof(ReactorBase), nameof(ReactorBase.Update), new[] { typeof(float), typeof(Camera) });
-            if (mReactorUpdate != null && inventorySlotsRef != null && itemSlotItemsRef != null &&
-                poweredCurrPowerConsumptionRef != null && makeSignal != null)
-            {
-                trackedReactorBaseUpdateMethod = mReactorUpdate;
-                harmony.Patch(mReactorUpdate, prefix: new HarmonyMethod(typeof(ComponentSleepAndMotionSensorOpt), nameof(Pre_ReactorBase_Update)) { priority = Priority.Last });
-                count++;
-            }
-        }
-        catch (Exception ex)
-        {
-            BaroTurboPlugin.LogWarning($"ComponentSleepAndMotionSensorOpt (ReactorBase) bind failed: {ex.Message}");
-        }
-
-        var updSig = new[] { typeof(float), typeof(Camera) };
-        var recvSig = new[] { typeof(Signal), typeof(Connection) };
-        trackedCompUpdateMethods[(int)UpdateCompKind.Light] = AccessTools.Method(typeof(LightComponent), nameof(LightComponent.Update), updSig);
-        trackedCompUpdateMethods[(int)UpdateCompKind.Repairable] = AccessTools.Method(typeof(Repairable), nameof(Repairable.Update), updSig);
-        trackedCompUpdateMethods[(int)UpdateCompKind.Door] = AccessTools.Method(typeof(Door), nameof(Door.Update), updSig);
-        trackedCompUpdateMethods[(int)UpdateCompKind.Vent] = AccessTools.Method(typeof(Vent), nameof(Vent.Update), updSig);
-        trackedCompUpdateMethods[(int)UpdateCompKind.PowerTransfer] = AccessTools.Method(typeof(PowerTransfer), nameof(PowerTransfer.Update), updSig);
-        trackedCompUpdateMethods[(int)UpdateCompKind.Relay] = relayType != null ? AccessTools.Method(relayType, nameof(ItemComponent.Update), updSig) : null;
-        trackedCompUpdateMethods[(int)UpdateCompKind.PowerContainer] = AccessTools.Method(typeof(PowerContainer), nameof(PowerContainer.Update), updSig);
-        trackedCompUpdateMethods[(int)UpdateCompKind.MotionSensor] = motionSensorType != null ? AccessTools.Method(motionSensorType, nameof(ItemComponent.Update), updSig) : null;
-        trackedCompUpdateMethods[(int)UpdateCompKind.WaterDetector] = waterDetectorType != null ? AccessTools.Method(waterDetectorType, nameof(ItemComponent.Update), updSig) : null;
-        trackedCompUpdateMethods[(int)UpdateCompKind.Delay] = delayType != null ? AccessTools.Method(delayType, nameof(ItemComponent.Update), updSig) : null;
-        trackedCompUpdateMethods[(int)UpdateCompKind.BoolOp] = boolOpType != null ? AccessTools.Method(boolOpType, nameof(ItemComponent.Update), updSig) : null;
-
-        trackedCompRecvMethods[(int)SignalRecvKind.Door] = AccessTools.Method(typeof(Door), nameof(Door.ReceiveSignal), recvSig);
-        trackedCompRecvMethods[(int)SignalRecvKind.Light] = AccessTools.Method(typeof(LightComponent), nameof(LightComponent.ReceiveSignal), recvSig);
-        trackedCompRecvMethods[(int)SignalRecvKind.BoolOp] = boolOpType != null ? AccessTools.Method(boolOpType, nameof(ItemComponent.ReceiveSignal), recvSig) : null;
-        trackedCompRecvMethods[(int)SignalRecvKind.Not] = notCompType != null ? AccessTools.Method(notCompType, nameof(ItemComponent.ReceiveSignal), recvSig) : null;
-
         RefreshExternalPatchMasks();
 
         patchedCount = count;
@@ -1577,22 +786,14 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         patched = false;
         patchedCount = 0;
         PtDirtyEpoch = 0;
-        noExternalSignalPatches = false;
         canDirectItemApplySE = false;
         canDirectItemApplySEs = false;
         canDirectItemCompApplySEs = false;
-        directUpdateMask = 0;
-        directRecvMask = 0;
-        trackedItemSendMethod = null;
-        trackedConnSendMethod = null;
         trackedItemApplySEMethod = null;
         trackedItemApplySEsMethod = null;
         trackedItemCompApplySEsMethod = null;
-        trackedReactorBaseUpdateMethod = null;
-        canFastReactorBase = false;
+        trackedMotionSensorUpdate = null;
         ExplosionTranspilerApplied = false;
-        Array.Clear(trackedCompUpdateMethods, 0, trackedCompUpdateMethods.Length);
-        Array.Clear(trackedCompRecvMethods, 0, trackedCompRecvMethods.Length);
 #if CLIENT
         canFastClientPlaySound = false;
         canFastClientUpdateSounds = false;
@@ -1618,8 +819,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         if (simplePhysVelByCharId.Length > 0) { Array.Clear(simplePhysVelByCharId, 0, simplePhysVelByCharId.Length); }
         simplePhysVelByCharId = Array.Empty<SimplePhysVelEntry>();
 
-        itemMetaTable.Reset();
-
         targetIdTagCache?.Clear(); targetIdTagCache = null;
 #if CLIENT
         soundRetryCache?.Clear(); soundRetryCache = null;
@@ -1627,38 +826,11 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         onActiveSoundMetaCache?.Clear(); onActiveSoundMetaCache = null;
 #endif
 
-        makeSignal = null;
-
-        itemConnectionsRef = null;
-        itemHasStatusEffectsRef = null;
-        itemUpdateableCompsRef = null;
-        itemImpactQueueRef = null;
-        itemIsDroppedStackOwnerRef = null;
-        itemDroppedStackRef = null;
-        itemAiTargetRef = null;
-        itemParentInventoryRef = null;
-        itemHasInWaterSERef = null;
-        itemHasNotInWaterSERef = null;
-        itemInWaterRef = null;
-        itemInWaterProofContainerRef = null;
-        itemTransformDirtyRef = null;
         itemConditionRef = null;
         itemTargetsRef = null;
         itemAllPropertyObjectsRef = null;
         itemStatusEffectListsRef = null;
         icStatusEffectListsRef = null;
-        callItemUpdateNetPosition = null;
-        callItemApplyWaterForces = null;
-#if CLIENT
-        callItemSplash = null;
-        callItemClearPositionBuffer = null;
-#endif
-
-        connectionWiresRef = null;
-        connectionLastSentRef = null;
-        connectionLastRecvRef = null;
-        connectionEnumeratingWiresRef = null;
-        connectionRemovedWiresRef = null;
 
         inventorySlotsRef = null;
         itemSlotItemsRef = null;
@@ -1667,114 +839,10 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         getTargetIdentifiers = null;
         targetIdSetContains = null;
 
-        poweredPowerInRef = null;
-        poweredPowerOutsRef = null;
-        poweredVoltageRef = null;
-        poweredMinVoltageRef = null;
-        poweredCurrPowerConsumptionRef = null;
-#if CLIENT
-        poweredPowerOnSoundRef = null;
-        poweredPowerOnSoundPlayedRef = null;
-#endif
-        linkedListVersionRef = null;
-        compListVersionRef = null;
-
-        doorIsBrokenRef = null;
-        doorIsOpenRef = null;
-        doorOpenStateRef = null;
-        doorLastOpenStateRef = null;
-        doorToggleCooldownRef = null;
-        doorDamageSoundCooldownRef = null;
-        doorLinkedGapRef = null;
-#if CLIENT
-        doorShakeTimerRef = null;
-        doorShakePosRef = null;
-        doorLastConvexHullStateRef = null;
-#endif
-
-        lightBrightnessRef = null;
-        lightTurretRef = null;
-#if CLIENT
-        lightColorMultiplierRef = null;
-        callLightSetTransform = null;
-        callLightSetState = null;
-#endif
-
-        repairableIsTinkeringRef = null;
-        repairablePrevSentCondRef = null;
-        repairableCondSignalRef = null;
-        repairableUpdateDetCounterRef = null;
-        repairableForceDetTimerRef = null;
-        repairableStressMultRef = null;
-        callRepairableUpdateDeterioration = null;
-        deteriorateUnderStressType = null;
-        getStressCurrentStress = null;
-#if CLIENT
-        tutorialModeType = null;
-        repairableEmittersRef = null;
-        repairableEmitterRangesRef = null;
-        repairableSoundChannelRef = null;
-        repairableReqActionRef = null;
-#endif
-
-        motionSensorType = null;
         msReadSignal = null;
         msStepTimerAndReadScan = null;
         msStepAndReadAll = null;
         msSetMotionDetected = null;
-
-        ventOxygenFlowRef = null;
-        ventOxygenFlowFromOthersRef = null;
-        ventHasAutoLinkedRef = null;
-        ventLastOxygenFlowTimeRef = null;
-        ventSmoothedFlowRef = null;
-        callVentLinkToVents = null;
-
-        ptConnDirtyRef = null;
-        ptIsBrokenRef = null;
-        ptPowerLoadRef = null;
-        ptExtraLoadRef = null;
-        ptExtraLoadSetTimeRef = null;
-        ptPrevSentPowerRef = null;
-        ptPowerSignalRef = null;
-        ptPrevSentLoadRef = null;
-        ptLoadSignalRef = null;
-        callPtRefreshConnections = null;
-        callPtUpdateOvervoltage = null;
-        relayType = null;
-        relayGetIsOn = null;
-
-        waterDetectorType = null;
-        wdGetPrevPct = null;
-        wdSetPrevPct = null;
-        wdGetPctSig = null;
-        wdSetPctSig = null;
-        wdGetIsInWater = null;
-        wdSetIsInWater = null;
-        wdGetDelay = null;
-        wdSetDelay = null;
-        wdGetOutput = null;
-        wdGetFalseOutput = null;
-
-        pcAdjustedCapRef = null;
-        pcChargeRef = null;
-        pcLastSentChargeRef = null;
-        pcRechargeSpeedRef = null;
-        pcMaxRechargeSpeedRef = null;
-        pcIsRunningRef = null;
-
-        delayType = null;
-        delayGetQueueCount = null;
-        delayStepAndSend = null;
-        boolOpType = null;
-        boolOpGetTimeSince = null;
-        boolOpGetTimeFrame = null;
-        boolOpGetSenders = null;
-        boolOpGetOutput = null;
-        boolOpGetFalseOutput = null;
-        boolOpCallGetOutput = null;
-        notCompType = null;
-        notSetSignalReceived = null;
 
 #if CLIENT
         icHasSoundsOfTypeRef = null;
@@ -1796,25 +864,12 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
 
     public void ResetCounters()
     {
-        Interlocked.Exchange(ref DoorSteadyHits, 0);
-        Interlocked.Exchange(ref LightSteadyHits, 0);
-        Interlocked.Exchange(ref RepairableFastHits, 0);
         Interlocked.Exchange(ref MotionSensorFastScans, 0);
         Interlocked.Exchange(ref MotionSensorBroadphaseSkips, 0);
-        Interlocked.Exchange(ref VentCachedHits, 0);
-        Interlocked.Exchange(ref PowerTransferFastHits, 0);
-        Interlocked.Exchange(ref RelayFastHits, 0);
-        Interlocked.Exchange(ref WaterDetectorFastHits, 0);
-        Interlocked.Exchange(ref PowerContainerFastHits, 0);
-        Interlocked.Exchange(ref BoolDelayFastHits, 0);
-        Interlocked.Exchange(ref ConnFastSends, 0);
         Interlocked.Exchange(ref DirectSignalBypasses, 0);
-        Interlocked.Exchange(ref NoopReceiverSkips, 0);
         Interlocked.Exchange(ref ItemApplySEFastHits, 0);
         Interlocked.Exchange(ref ItemCompApplySEsFastHits, 0);
-        Interlocked.Exchange(ref ItemFastCondHits, 0);
         Interlocked.Exchange(ref ExplosionItemLoopSkips, 0);
-        Interlocked.Exchange(ref ReactorBaseFastHits, 0);
 #if CLIENT
         Interlocked.Exchange(ref ClientSoundRetryThrottled, 0);
         Interlocked.Exchange(ref ClientSoundOpenAlSkips, 0);
@@ -1833,7 +888,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         charSnapCount = 0;
         if (simplePhysVelByCharId.Length > 0) { Array.Clear(simplePhysVelByCharId, 0, simplePhysVelByCharId.Length); }
 
-        itemMetaTable.Clear();
         targetIdTagCache?.Clear();
 #if CLIENT
         soundRetryCache?.Clear();
@@ -1846,140 +900,10 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
 
     public string GetSummary() =>
 #if CLIENT
-        $"door={DoorSteadyHits:N0}, light={LightSteadyHits:N0}, rep={RepairableFastHits:N0}, ms={MotionSensorFastScans:N0} (skip={MotionSensorBroadphaseSkips:N0}), vent={VentCachedHits:N0}, pt={PowerTransferFastHits:N0}, relay={RelayFastHits:N0}, wd={WaterDetectorFastHits:N0}, pc={PowerContainerFastHits:N0}, directSig={DirectSignalBypasses:N0}, noopRecv={NoopReceiverSkips:N0}, itemSE={ItemApplySEFastHits:N0}, compSE={ItemCompApplySEsFastHits:N0}, fastCond={ItemFastCondHits:N0}, label={ItemLabelScrollCacheHits:N0}, sndCull={ClientSoundRangeCulled:N0}, explSkip={ExplosionItemLoopSkips:N0}, reactor={ReactorBaseFastHits:N0}";
+        $"ms={MotionSensorFastScans:N0} (skip={MotionSensorBroadphaseSkips:N0}), directSig={DirectSignalBypasses:N0}, itemSE={ItemApplySEFastHits:N0}, compSE={ItemCompApplySEsFastHits:N0}, label={ItemLabelScrollCacheHits:N0}, sndCull={ClientSoundRangeCulled:N0}, explSkip={ExplosionItemLoopSkips:N0}";
 #else
-        $"door={DoorSteadyHits:N0}, light={LightSteadyHits:N0}, rep={RepairableFastHits:N0}, ms={MotionSensorFastScans:N0} (skip={MotionSensorBroadphaseSkips:N0}), vent={VentCachedHits:N0}, pt={PowerTransferFastHits:N0}, relay={RelayFastHits:N0}, wd={WaterDetectorFastHits:N0}, pc={PowerContainerFastHits:N0}, directSig={DirectSignalBypasses:N0}, noopRecv={NoopReceiverSkips:N0}, itemSE={ItemApplySEFastHits:N0}, compSE={ItemCompApplySEsFastHits:N0}, fastCond={ItemFastCondHits:N0}, explSkip={ExplosionItemLoopSkips:N0}, reactor={ReactorBaseFastHits:N0}";
+        $"ms={MotionSensorFastScans:N0} (skip={MotionSensorBroadphaseSkips:N0}), directSig={DirectSignalBypasses:N0}, itemSE={ItemApplySEFastHits:N0}, compSE={ItemCompApplySEsFastHits:N0}, explSkip={ExplosionItemLoopSkips:N0}";
 #endif
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ItemFastMeta GetItemMeta(Item item) =>
-        itemMetaTable.TryGet(item, out ItemFastMeta? m) ? m : CreateAndStoreItemMeta(item);
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static ItemFastMeta CreateAndStoreItemMeta(Item item) =>
-        itemMetaTable.Set(item, new ItemFastMeta(item, itemConnectionsRef!(item)));
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static float FastGetVoltage(Powered powered)
-    {
-        if (powered.PoweredByTinkering) { return 1.0f; }
-
-        Connection? pIn = poweredPowerInRef!(powered);
-        if (pIn != null)
-        {
-            GridInfo? g = pIn.Grid;
-            if (g != null) { return g.Voltage; }
-        }
-        else
-        {
-            List<Connection> pOuts = poweredPowerOutsRef!(powered);
-            int outCount = pOuts.Count;
-            if (outCount > 0)
-            {
-                double sum = 0.0;
-                int gCount = 0;
-                for (int i = 0; i < outCount; i++)
-                {
-                    GridInfo? g = pOuts[i].Grid;
-                    if (g != null)
-                    {
-                        sum += g.Voltage;
-                        gCount++;
-                    }
-                }
-                if (gCount > 0) { return (float)(sum / gCount); }
-            }
-        }
-
-        if (powered is PowerTransfer && powered.Item.Condition <= 0.0f)
-        {
-            return 0.0f;
-        }
-        return powered.PowerConsumption <= 0.0f ? 1.0f : poweredVoltageRef!(powered);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Connection? GetSinglePowerOut(Powered powered)
-    {
-        List<Connection> pOuts = poweredPowerOutsRef!(powered);
-        return pOuts.Count > 0 ? pOuts[0] : null;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void SendSignalDirect(Item item, Signal signal, Connection conn)
-    {
-        if (noExternalSignalPatches &&
-            signal.stepsTaken < 5 &&
-            conn.Effects == null &&
-            conn.CircuitBoxConnections.Count == 0 &&
-            LuaCsFastPath.CanBypassSignalLua(out HashSet<Identifier>? luaSigIds))
-        {
-            if (item.LastSentSignalRecipients.Count > 0)
-            {
-                item.LastSentSignalRecipients.Clear();
-            }
-            signal.stepsTaken++;
-            signal.source ??= item;
-            bool dispatchedLuaPrefabHook = SendConnectionSignalBodyFast(conn, signal, luaSigIds);
-            DirectSignalBypasses++;
-            if (LuaCsFastPath.IsBound && !dispatchedLuaPrefabHook)
-            {
-                LuaCsFastPath.SkippedSendSignal++;
-            }
-            return;
-        }
-
-        signal.source ??= item;
-        item.SendSignal(signal, conn);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void SendSignalCached(Item item, Connection? conn, string value, int stepsTaken = 0, Character? sender = null)
-    {
-        if (conn == null) { return; }
-        if (MapEntitySparseLoopOpt.IsConnectionWired(conn))
-        {
-            SendSignalDirect(item, makeSignal!(value, stepsTaken, sender, item, 0.0f, 1.0f), conn);
-            return;
-        }
-
-        if (item.LastSentSignalRecipients.Count > 0)
-        {
-            item.LastSentSignalRecipients.Clear();
-        }
-        ref Signal lastSent = ref connectionLastSentRef!(conn);
-        if (MapEntitySparseLoopOpt.ShouldUpdateUnwiredSignal(item) || !string.Equals(lastSent.value, value, StringComparison.Ordinal))
-        {
-            lastSent = makeSignal!(value, stepsTaken, sender, item, 0.0f, 1.0f);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void SendIntSignalCached(Item item, Connection? conn, int roundedValue, ref int prevInt, ref string? prevStr)
-    {
-        if (conn == null || !MapEntitySparseLoopOpt.NeedsSignalOutput(item, conn, out bool wired)) { return; }
-
-        if (prevInt != roundedValue || prevStr == null)
-        {
-            prevInt = roundedValue;
-            prevStr = (uint)roundedValue < (uint)SmallIntStrings.Length
-                ? SmallIntStrings[roundedValue]
-                : roundedValue.ToString();
-        }
-
-        if (wired)
-        {
-            SendSignalDirect(item, makeSignal!(prevStr, 0, null, item, 0.0f, 1.0f), conn);
-        }
-        else
-        {
-            if (item.LastSentSignalRecipients.Count > 0)
-            {
-                item.LastSentSignalRecipients.Clear();
-            }
-            connectionLastSentRef!(conn) = makeSignal!(prevStr, 0, null, item, 0.0f, 1.0f);
-        }
-    }
 
     private static void Pre_MapEntity_UpdateAll()
     {
@@ -1990,427 +914,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
     private static void Fin_MapEntity_UpdateAll()
     {
         inMapUpdate = false;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryUpdateDoorFast(Door door, Item item, ItemFastMeta meta, float deltaTime)
-    {
-        if (doorIsBrokenRef!(door) || door.PredictedState != null)
-        {
-            return false;
-        }
-
-        Gap? gap = doorLinkedGapRef!(door);
-        PhysicsBody? body = door.Body;
-        if (gap == null || body == null)
-        {
-            return false;
-        }
-
-        bool isOpen = doorIsOpenRef!(door);
-        if ((door.IsStuck || door.IsJammed) && isOpen)
-        {
-            return false;
-        }
-
-        float openState = doorOpenStateRef!(door);
-        float lastOpenState = doorLastOpenStateRef!(door);
-        bool steadyOpen = isOpen && openState >= 1.0f && lastOpenState >= 1.0f && door.OpeningSpeed >= 0.0f;
-        bool steadyClosed = !isOpen && openState <= 0.0f && lastOpenState <= 0.0f && door.ClosingSpeed >= 0.0f;
-        if (!steadyOpen && !steadyClosed)
-        {
-            return false;
-        }
-
-        float targetOpen = steadyOpen ? 1.0f : 0.0f;
-        if (gap.Open != targetOpen)
-        {
-            return false;
-        }
-
-        bool targetBodyEnabled = door.Impassable || openState < 1.0f;
-        if (body.Enabled != targetBodyEnabled)
-        {
-            return false;
-        }
-
-        Fixture? outsideFixture = door.OutsideSubmarineFixture;
-        if (outsideFixture != null)
-        {
-            Category expectedCat = targetBodyEnabled ? SubmarineBody.CollidesWith : Category.None;
-            if (outsideFixture.CollidesWith != expectedCat)
-            {
-                return false;
-            }
-        }
-
-#if CLIENT
-        if (doorShakeTimerRef!(door) > 0.0f || doorShakePosRef!(door) != Vector2.Zero)
-        {
-            return false;
-        }
-        float lastCh = doorLastConvexHullStateRef!(door);
-        if (steadyOpen ? lastCh < 1.0f : lastCh > 0.0f)
-        {
-            return false;
-        }
-#endif
-
-        ref float toggleCd = ref doorToggleCooldownRef!(door);
-        if (toggleCd > 0.0f) { toggleCd -= deltaTime; }
-        ref float dmgSndCd = ref doorDamageSoundCooldownRef!(door);
-        if (dmgSndCd > 0.0f) { dmgSndCd -= deltaTime; }
-
-        SendSignalCached(item, meta.StateOutConn, isOpen ? "1" : "0");
-        DoorSteadyHits++;
-        return true;
-    }
-
-    private static bool Pre_Door_Update(Door __instance, float deltaTime)
-    {
-        if (doorIsBrokenRef == null) { return true; }
-        Item item = __instance.Item;
-        return !TryUpdateDoorFast(__instance, item, GetItemMeta(item), deltaTime);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryUpdateLightFast(LightComponent lc, Item item, ItemFastMeta meta)
-    {
-        if (lc.HasAnyStatusEffects || lc.TemporaryFlickerTimer > 0.0f)
-        {
-            return false;
-        }
-
-        if (item.ParentInventory != null || lc.ParentBody != null ||
-            (item.body != null && item.body.Enabled) || lightTurretRef!(lc) != null)
-        {
-            return false;
-        }
-
-        float powerCons = lc.PowerConsumption;
-        float minVoltage = poweredMinVoltageRef!(lc);
-        float voltage = FastGetVoltage(lc);
-
-#if CLIENT
-        RoundSound? powerOnSnd = poweredPowerOnSoundRef!(lc);
-        if (powerOnSnd != null && (poweredCurrPowerConsumptionRef!(lc) > 0.0f || powerCons > 0.0f))
-        {
-            bool played = poweredPowerOnSoundPlayedRef!(lc);
-            if ((voltage > minVoltage && !played) || (voltage < 0.1f && played))
-            {
-                return false;
-            }
-        }
-#endif
-
-        ref float brightness = ref lightBrightnessRef!(lc);
-        bool steadyPowered = powerCons <= 0.0f || (voltage >= minVoltage && voltage >= 0.0f);
-        bool steadyDark = !steadyPowered && voltage <= 0.0f && brightness == 0.0f;
-#if CLIENT
-        if (!steadyPowered && !steadyDark)
-        {
-            return false;
-        }
-#endif
-
-        if (item.AiTarget != null)
-        {
-            if (item.AiTarget.MaxSightRange <= 0)
-            {
-                item.AiTarget.MaxSightRange = lc.Range * 5;
-            }
-            item.AiTarget.SightRange = Math.Max(item.AiTarget.SightRange, item.AiTarget.MaxSightRange * brightness);
-        }
-
-        if (steadyPowered)
-        {
-            float target = powerCons <= 0.0f ? 1.0f : (voltage > 1.0f ? 1.0f : voltage);
-            if (brightness != target)
-            {
-                brightness = MathHelper.Lerp(brightness, target, 0.1f);
-            }
-        }
-#if SERVER
-        else if (!steadyDark)
-        {
-            if (Rand.Range(0.0f, 1.0f) < 0.05f && voltage < Rand.Range(0.0f, minVoltage))
-            {
-                brightness = 0.0f;
-            }
-            else
-            {
-                float target = voltage > 1.0f ? 1.0f : voltage;
-                brightness = MathHelper.Lerp(brightness, target, 0.1f);
-            }
-        }
-#endif
-
-#if CLIENT
-        LightSource? light = lc.Light;
-        if (light != null)
-        {
-            if (!ReferenceEquals(light.ParentSub, item.Submarine))
-            {
-                light.ParentSub = item.Submarine;
-            }
-
-            if (meta.CachedLightOwner == null) { meta.CachedLightOwner = lc; }
-            if (ReferenceEquals(meta.CachedLightOwner, lc))
-            {
-                if (item.body != null || !meta.LightTransformInitialized ||
-                    meta.LastLightItemPos != item.Position ||
-                    meta.LastLightItemRot != item.RotationRad ||
-                    meta.LastLightRot != lc.Rotation ||
-                    meta.LastLightScale != item.Scale ||
-                    meta.LastLightSpriteEffects != item.SpriteEffects ||
-                    meta.LastLightOffset != lc.LightOffset ||
-                    meta.LastLightFlippedX != item.FlippedX ||
-                    meta.LastLightFlippedY != item.FlippedY)
-                {
-                    callLightSetTransform!(lc);
-                    meta.LightTransformInitialized = true;
-                    meta.LastLightItemPos = item.Position;
-                    meta.LastLightItemRot = item.RotationRad;
-                    meta.LastLightRot = lc.Rotation;
-                    meta.LastLightScale = item.Scale;
-                    meta.LastLightSpriteEffects = item.SpriteEffects;
-                    meta.LastLightOffset = lc.LightOffset;
-                    meta.LastLightFlippedX = item.FlippedX;
-                    meta.LastLightFlippedY = item.FlippedY;
-                }
-
-                bool targetEnabled = !item.IsHidden;
-                Color lcol = lc.LightColor;
-                if (meta.LastAppliedLightEnabled != targetEnabled ||
-                    light.Enabled != targetEnabled ||
-                    meta.LastAppliedBrightness != brightness ||
-                    lightColorMultiplierRef!(lc) != brightness ||
-                    meta.LastAppliedLightColor != lcol)
-                {
-                    callLightSetState!(lc, true, brightness);
-                    meta.LastAppliedLightEnabled = targetEnabled;
-                    meta.LastAppliedBrightness = brightness;
-                    meta.LastAppliedLightColor = lcol;
-                }
-            }
-            else
-            {
-                callLightSetTransform!(lc);
-                callLightSetState!(lc, true, brightness);
-            }
-        }
-#endif
-
-        LightSteadyHits++;
-        return true;
-    }
-
-    private static bool Pre_LightComponent_Update(LightComponent __instance)
-    {
-        if (lightBrightnessRef == null) { return true; }
-        Item item = __instance.Item;
-        return !TryUpdateLightFast(__instance, item, GetItemMeta(item));
-    }
-
-    private static bool TryUpdateRepairableFast(Repairable rep, Item item, ItemFastMeta meta, float deltaTime)
-    {
-        if (rep.CurrentFixer != null || repairableIsTinkeringRef!(rep))
-        {
-            return false;
-        }
-
-#if CLIENT
-        if (!item.IsHidden)
-        {
-            if (rep.FakeBrokenTimer > 0.0f) { return false; }
-            if (item.FakeBroken) { item.FakeBroken = false; }
-            if (!GameMain.IsMultiplayer && repairableReqActionRef!(rep) != Repairable.FixActions.None)
-            {
-                return false;
-            }
-
-            List<ParticleEmitter> emitters = repairableEmittersRef!(rep);
-            int emitterCount = emitters.Count;
-            if (emitterCount > 0)
-            {
-                List<Vector2> ranges = repairableEmitterRangesRef!(rep);
-                if (!meta.RepEmitterRangeComputed || meta.RepEmitterCountSnapshot != emitterCount)
-                {
-                    float minC = float.MaxValue;
-                    float maxC = float.MinValue;
-                    for (int i = 0; i < emitterCount; i++)
-                    {
-                        Vector2 r = ranges[i];
-                        if (r.X < minC) { minC = r.X; }
-                        if (r.Y > maxC) { maxC = r.Y; }
-                    }
-                    meta.RepMinEmitterCond = minC;
-                    meta.RepMaxEmitterCond = maxC;
-                    meta.RepEmitterCountSnapshot = emitterCount;
-                    meta.RepEmitterRangeComputed = true;
-                }
-
-                float condPct = item.ConditionPercentageRelativeToDefaultMaxCondition;
-                if (condPct >= meta.RepMinEmitterCond && condPct <= meta.RepMaxEmitterCond)
-                {
-                    for (int i = 0; i < emitterCount; i++)
-                    {
-                        Vector2 r = ranges[i];
-                        if (condPct >= r.X && condPct <= r.Y)
-                        {
-                            emitters[i].Emit(deltaTime, item.WorldPosition, item.CurrentHull);
-                        }
-                    }
-                }
-            }
-
-            ref SoundChannel? repSnd = ref repairableSoundChannelRef!(rep);
-            if (repSnd != null)
-            {
-                repSnd.FadeOutAndDispose();
-                repSnd = null;
-            }
-        }
-#endif
-
-        Connection? condConn = meta.ConditionOutConn;
-        if (condConn != null)
-        {
-            bool wired = MapEntitySparseLoopOpt.IsConnectionWired(condConn);
-            if (wired || MapEntitySparseLoopOpt.ShouldUpdateUnwiredSignal(item))
-            {
-                int cond = (int)(item.Condition / (item.MaxCondition / item.MaxRepairConditionMultiplier) * 100f);
-                ref int prevSent = ref repairablePrevSentCondRef!(rep);
-                ref string? condSig = ref repairableCondSignalRef!(rep);
-                if (prevSent != cond || condSig == null)
-                {
-                    prevSent = cond;
-                    condSig = cond.ToString();
-                }
-                if (wired)
-                {
-                    SendSignalDirect(item, makeSignal!(condSig, 0, null, item, 0.0f, 1.0f), condConn);
-                }
-                else
-                {
-                    if (item.LastSentSignalRecipients.Count > 0) { item.LastSentSignalRecipients.Clear(); }
-                    connectionLastSentRef!(condConn) = makeSignal!(condSig, 0, null, item, 0.0f, 1.0f);
-                }
-            }
-            else if (item.LastSentSignalRecipients.Count > 0)
-            {
-                item.LastSentSignalRecipients.Clear();
-            }
-        }
-
-        List<ItemComponent> comps = item.Components;
-        int compCount = comps.Count;
-        if (meta.StressCompCountSnapshot != compCount)
-        {
-            Type stressT = deteriorateUnderStressType!;
-            int stressCount = 0;
-            for (int i = 0; i < compCount; i++)
-            {
-                if (stressT.IsInstanceOfType(comps[i])) { stressCount++; }
-            }
-            if (stressCount == 0)
-            {
-                meta.StressComponents = Array.Empty<ItemComponent>();
-            }
-            else
-            {
-                var arr = new ItemComponent[stressCount];
-                int idx = 0;
-                for (int i = 0; i < compCount; i++)
-                {
-                    if (stressT.IsInstanceOfType(comps[i])) { arr[idx++] = comps[i]; }
-                }
-                meta.StressComponents = arr;
-            }
-            meta.StressCompCountSnapshot = compCount;
-        }
-
-        ItemComponent[] stressComps = meta.StressComponents;
-        if (stressComps.Length > 0)
-        {
-            var getStress = getStressCurrentStress!;
-            float threshold = rep.StressDeteriorationThreshold;
-            float inc = deltaTime * rep.StressDeteriorationIncreaseSpeed;
-            float dec = deltaTime * rep.StressDeteriorationDecreaseSpeed;
-            float maxMult = rep.MaxStressDeteriorationMultiplier;
-            ref float mult = ref repairableStressMultRef!(rep);
-            for (int i = 0; i < stressComps.Length; i++)
-            {
-                if (getStress(stressComps[i]) >= threshold)
-                {
-                    mult = Math.Min(mult + inc, maxMult);
-                }
-                else
-                {
-                    mult = Math.Max(mult - dec, 1.0f);
-                }
-            }
-        }
-
-        ref float forceTimer = ref repairableForceDetTimerRef!(rep);
-        if (forceTimer > 0.0f)
-        {
-            forceTimer -= deltaTime;
-            if (forceTimer <= 0.0f)
-            {
-#if SERVER
-                item.CreateServerEvent(rep);
-#endif
-            }
-        }
-
-        ref int detCounter = ref repairableUpdateDetCounterRef!(rep);
-        detCounter++;
-        if (detCounter >= 10)
-        {
-            detCounter = 0;
-            if (item.Condition > 0.0f)
-            {
-                bool canDeteriorate = forceTimer > 0.0f;
-                if (!canDeteriorate && !Level.IsLoadedFriendlyOutpost
-#if CLIENT
-                    && !(tutorialModeType != null && tutorialModeType.IsInstanceOfType(GameMain.GameSession?.GameMode))
-#endif
-                    )
-                {
-                    if (rep.LastActiveTime > Timing.TotalTime)
-                    {
-                        canDeteriorate = true;
-                    }
-                    else
-                    {
-                        for (int i = 0; i < compCount; i++)
-                        {
-                            if (comps[i].ShouldCauseDeterioration)
-                            {
-                                canDeteriorate = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-
-                if (canDeteriorate)
-                {
-                    callRepairableUpdateDeterioration!(rep, deltaTime * 10.0f);
-                }
-            }
-        }
-
-        RepairableFastHits++;
-        return true;
-    }
-
-    private static bool Pre_Repairable_Update(Repairable __instance, float deltaTime)
-    {
-        if (repairableIsTinkeringRef == null) { return true; }
-        Item item = __instance.Item;
-        return !TryUpdateRepairableFast(__instance, item, GetItemMeta(item), deltaTime);
     }
 
     private static void EnsureCharSnapForCurrentTick()
@@ -2526,36 +1029,22 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         return false;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void SendMotionSensorSignal(Item item, Connection? stateOutConn, string signalOut, bool useUltraSignal)
-    {
-        if (useUltraSignal)
-        {
-            MapEntitySparseLoopOpt.SendSignalCached(item, stateOutConn, signalOut, stepsTaken: 1);
-        }
-        else
-        {
-            SendSignalCached(item, stateOutConn, signalOut, stepsTaken: 1);
-        }
-    }
-
     private static void UpdateMotionSensorCore(
         ItemComponent ms,
         Item item,
         Connection? stateOutConn,
         bool hasOnUse,
-        float deltaTime,
-        bool useUltraSignal)
+        float deltaTime)
     {
         bool needSig = MapEntitySparseLoopOpt.NeedsSignalOutput(item, stateOutConn);
 
         if (needSig && !hasOnUse && msStepAndReadAll != null)
         {
             Unsafe.SkipInit(out MotionSensorScanState scanAll);
-            bool needScan = msStepAndReadAll(ms, deltaTime, out string? sigAll, out _, ref scanAll);
+            bool needScan = msStepAndReadAll(ms, deltaTime, out string? sigAll, ref scanAll);
             if (!string.IsNullOrEmpty(sigAll))
             {
-                SendMotionSensorSignal(item, stateOutConn, sigAll, useUltraSignal);
+                MapEntitySparseLoopOpt.SendSignalCached(item, stateOutConn, sigAll, stepsTaken: 1);
             }
             if (needScan)
             {
@@ -2569,7 +1058,7 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
             bool motionDetected = msReadSignal!(ms, out string? signalOut);
             if (needSig && !string.IsNullOrEmpty(signalOut))
             {
-                SendMotionSensorSignal(item, stateOutConn, signalOut, useUltraSignal);
+                MapEntitySparseLoopOpt.SendSignalCached(item, stateOutConn, signalOut, stepsTaken: 1);
             }
             if (motionDetected && hasOnUse)
             {
@@ -2583,9 +1072,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
             UpdateMotionSensorScanBody(ms, item, ref scan);
         }
     }
-
-    private static void UpdateMotionSensorFast(ItemComponent ms, Item item, ItemFastMeta meta, float deltaTime) =>
-        UpdateMotionSensorCore(ms, item, meta.StateOutConn, ms.HasAnyStatusEffects, deltaTime, useUltraSignal: false);
 
     internal static void UpdateMotionSensorFromUltraFast(
         ItemComponent ms,
@@ -2602,7 +1088,7 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
             ms.Update(deltaTime, cam);
             return;
         }
-        UpdateMotionSensorCore(ms, item, stateOutConn, hasOnUseSE, deltaTime, useUltraSignal: true);
+        UpdateMotionSensorCore(ms, item, stateOutConn, hasOnUseSE, deltaTime);
     }
 
     private static void UpdateMotionSensorScanBody(ItemComponent ms, Item item, ref MotionSensorScanState scan)
@@ -2904,41 +1390,7 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         }
     }
 
-    internal static void UpdateMotionSensorFastDirect(ItemComponent ms, Item item, float deltaTime, Camera cam)
-    {
-        if (msReadSignal == null || msStepTimerAndReadScan == null || msSetMotionDetected == null)
-        {
-            ms.Update(deltaTime, cam);
-            return;
-        }
-        UpdateMotionSensorFast(ms, item, GetItemMeta(item), deltaTime);
-    }
-
-    private static bool Pre_MotionSensor_Update(ItemComponent __instance, float deltaTime)
-    {
-        if (msReadSignal == null || msStepTimerAndReadScan == null || msSetMotionDetected == null) { return true; }
-        Item item = __instance.Item;
-        UpdateMotionSensorFast(__instance, item, GetItemMeta(item), deltaTime);
-        return false;
-    }
-
 #if CLIENT
-    internal static bool TryUpdateItemLabelScrollDirect(ItemLabel label, float deltaTime)
-    {
-        if (!canFastItemLabelScroll || itemLabelScrollCache == null) { return false; }
-        string? sText = ItemLabelScrollingText(label);
-        GUITextBlock? tb = ItemLabelTextBlock(label);
-        float[]? widths = ItemLabelCharWidths(label);
-        if (sText == null || tb == null || widths == null || widths.Length < sText.Length) { return false; }
-
-        ref int scrollIdx = ref ItemLabelScrollIndex(label);
-        if (scrollIdx < 0) { return false; }
-        ref float scrollAmt = ref ItemLabelScrollAmount(label);
-        scrollAmt -= deltaTime * label.ScrollSpeed;
-        UpdateItemLabelScrollCore(label, sText, tb, widths, ref scrollIdx, ref scrollAmt);
-        return true;
-    }
-
     private static bool Pre_ItemLabel_UpdateScrollingText(ItemLabel __instance, bool __runOriginal)
     {
         if (!__runOriginal) { return false; }
@@ -3089,266 +1541,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         }
 
         return codes;
-    }
-
-    private static bool Pre_ReactorBase_Update(ReactorBase __instance, float deltaTime, bool __runOriginal)
-    {
-        if (!__runOriginal) { return false; }
-        if (!canFastReactorBase || inventorySlotsRef == null || itemSlotItemsRef == null ||
-            poweredCurrPowerConsumptionRef == null || makeSignal == null ||
-            itemConnectionsRef == null || connectionWiresRef == null || connectionLastSentRef == null)
-        {
-            return true;
-        }
-
-        Item item = __instance.Item;
-        ReactorPrevAvailableFuel(__instance) = __instance.AvailableFuel;
-
-        Character? lastAi = __instance.LastAIUser;
-        if (lastAi != null && lastAi.SelectedItem != item && lastAi.CanInteractWith(item))
-        {
-            ref bool tryingBlowUp = ref ReactorLastUserTryingToBlowUp(__instance);
-            if (!tryingBlowUp) { __instance.AutoTemp = true; }
-            if (GameMain.NetworkMember?.IsServer ?? false) { ReactorUnsentChanges(__instance) = true; }
-            tryingBlowUp = false;
-            ReactorSetLastAIUser(__instance, null);
-        }
-
-        if (GameMain.GameSession is { RoundDuration: < 5 } &&
-            ReactorLastUser(__instance) is not { IsPlayer: true } &&
-            __instance.PowerOn && __instance.AutoTemp &&
-            !__instance.CurrentlyControlledBySignals)
-        {
-            __instance.UpdateAutoTemp(100.0f, (float)(Timing.Step * 10.0f));
-        }
-
-        ApplyItemComponentStatusEffectsDirect(__instance, ActionType.OnActive, deltaTime);
-
-        if (!__instance.PowerOn)
-        {
-            ReactorSetTargetPowerGenRate(__instance, ReactorGetPowerGenRateWhenDown(__instance));
-            ReactorSetTargetOutputControlRate(__instance, ReactorGetOutputRateWhenDown(__instance));
-        }
-        else if (ReactorAutoTemp(__instance))
-        {
-            __instance.UpdateAutoTemp(speed: 2.0f, deltaTime, operatingCharacter: __instance.LastAIUser);
-        }
-
-        float powerGenRate = MathHelper.Lerp(
-            ReactorGetPowerGenRate(__instance),
-            Math.Min(ReactorGetTargetPowerGenRate(__instance), __instance.AvailableFuel),
-            deltaTime);
-        ReactorSetPowerGenRate(__instance, powerGenRate);
-        ReactorSetOutputControlRate(
-            __instance,
-            MathHelper.Lerp(ReactorGetOutputControlRate(__instance), ReactorGetTargetOutputControlRate(__instance), deltaTime));
-
-        float fuelLeft = 0.0f;
-        ItemInventory? ownInv = item.OwnInventory;
-        if (ownInv != null)
-        {
-            Inventory.ItemSlot[] slots = inventorySlotsRef(ownInv);
-            int friendlyOutpostState = -1;
-            for (int s = 0; s < slots.Length; s++)
-            {
-                List<Item> slotItems = itemSlotItemsRef(slots[s]);
-                for (int k = 0; k < slotItems.Count; k++)
-                {
-                    Item fuelItem = slotItems[k];
-                    if (!fuelItem.HasTag(Tags.ReactorFuel)) { continue; }
-                    if (ReactorGetPowerGenRate(__instance) > 0.0f)
-                    {
-                        if (friendlyOutpostState < 0)
-                        {
-                            friendlyOutpostState = 0;
-                            Submarine? sub = item.Submarine;
-                            if (Level.IsLoadedOutpost && sub != null && sub.TeamID == CharacterTeamType.Team1)
-                            {
-                                foreach (Submarine connSub in SubConnectedSubs(sub))
-                                {
-                                    if (connSub.Info.IsOutpost && connSub.TeamID == CharacterTeamType.FriendlyNPC)
-                                    {
-                                        friendlyOutpostState = 1;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        if (friendlyOutpostState == 0)
-                        {
-                            fuelItem.Condition -= ReactorGetCurrentFuelConsumption(__instance, deltaTime);
-                        }
-                    }
-                    fuelLeft += fuelItem.ConditionPercentage;
-                }
-            }
-        }
-
-        if (ReactorGetPowerGenRate(__instance) > 0.0f)
-        {
-            float maxPowerOut = ReactorGetMaxOutput(__instance);
-            AITarget? aiTarget = item.AiTarget;
-            if (aiTarget != null && maxPowerOut > 0.0f)
-            {
-                float range = Math.Abs(poweredCurrPowerConsumptionRef(__instance)) / maxPowerOut;
-                aiTarget.SoundRange = MathHelper.Lerp(aiTarget.MinSoundRange, aiTarget.MaxSoundRange, range);
-                Hull? hull = item.CurrentHull;
-                if (hull != null)
-                {
-                    AITarget? hullAITarget = hull.AiTarget;
-                    if (hullAITarget != null)
-                    {
-                        hullAITarget.SoundRange = Math.Max(hullAITarget.SoundRange, aiTarget.SoundRange);
-                    }
-                }
-            }
-        }
-
-        ItemFastMeta meta = GetItemMeta(item);
-        SendIntSignalCached(item, meta.PowerValOutConn, (int)-__instance.CurrPowerConsumption, ref meta.PrevReactorPower, ref meta.PrevReactorPowerStr);
-        SendIntSignalCached(item, meta.LoadValOutConn, (int)__instance.Load, ref meta.PrevReactorLoad, ref meta.PrevReactorLoadStr);
-        SendIntSignalCached(item, meta.FuelOutConn, (int)__instance.AvailableFuel, ref meta.PrevReactorFuel, ref meta.PrevReactorFuelStr);
-        SendIntSignalCached(item, meta.FuelPctLeftConn, (int)fuelLeft, ref meta.PrevReactorFuelPct, ref meta.PrevReactorFuelPctStr);
-
-#if CLIENT
-        ReactorUpdateGraphs(__instance, deltaTime);
-#endif
-        ReactorUpdateNetworkEvents(__instance, deltaTime);
-
-        ReactorBaseFastHits++;
-        return false;
-    }
-
-    private static void UpdateVentFast(Vent vent, Item item, ItemFastMeta meta, float deltaTime)
-    {
-        vent.OxygenFlowBlockedTime -= deltaTime;
-
-        Hull? hull = item.CurrentHull;
-        if (hull == null || item.InWater) { return; }
-
-        if (!ventHasAutoLinkedRef!(vent) && !string.IsNullOrEmpty(vent.LinkWithOtherVentsIdOrTag))
-        {
-            callVentLinkToVents!(vent);
-        }
-
-        ref float oxygenFlow = ref ventOxygenFlowRef!(vent);
-        ref float oxygenFlowFromOthers = ref ventOxygenFlowFromOthersRef!(vent);
-
-        float totalFlowBefore = vent.OxygenFlowBlockedTime > 0f ? 0f : oxygenFlow + oxygenFlowFromOthers;
-        if (totalFlowBefore > 0.0f && vent.HasAnyStatusEffects)
-        {
-            ApplyItemComponentStatusEffectsDirect(vent, ActionType.OnActive, deltaTime);
-        }
-
-        oxygenFlowFromOthers = 0.0f;
-
-        List<MapEntity> linked = item.linkedTo;
-        if (linked.Count > 0)
-        {
-            int ver = linkedListVersionRef!(linked);
-            if (meta.LinkedListVersion != ver)
-            {
-                int vCount = 0;
-                int lCount = linked.Count;
-                for (int i = 0; i < lCount; i++)
-                {
-                    if (linked[i] is Item li && li.GetComponent<Vent>() != null)
-                    {
-                        vCount++;
-                    }
-                }
-                if (vCount == 0)
-                {
-                    meta.IntakeVents = Array.Empty<Vent>();
-                }
-                else
-                {
-                    var arr = new Vent[vCount];
-                    int idx = 0;
-                    for (int i = 0; i < lCount; i++)
-                    {
-                        if (linked[i] is Item li && li.GetComponent<Vent>() is Vent lv)
-                        {
-                            arr[idx++] = lv;
-                        }
-                    }
-                    meta.IntakeVents = arr;
-                }
-                meta.LinkedListVersion = ver;
-            }
-
-            Vent[] intakeVents = meta.IntakeVents;
-            float fixedCons = vent.FixedOxygenConsumptionFromOtherVents;
-            bool shouldFlowToHull = vent.ShouldOxygenFlowToHull;
-            for (int i = 0; i < intakeVents.Length; i++)
-            {
-                Vent linkedVent = intakeVents[i];
-                float maxFlow = linkedVent.MaxOxygenFlowToOtherVents;
-                if (maxFlow <= 0.0f) { continue; }
-                Hull? linkedHull = linkedVent.Item.CurrentHull;
-                if (linkedHull == null) { continue; }
-
-                float oxygenDelta = 0.0f;
-                if (fixedCons > 0.0f)
-                {
-                    if (linkedHull.Oxygen > fixedCons * deltaTime)
-                    {
-                        oxygenDelta = fixedCons;
-                    }
-                }
-                else if (shouldFlowToHull)
-                {
-                    if (linkedHull.OxygenPercentage > hull.OxygenPercentage)
-                    {
-                        oxygenDelta = linkedHull.Oxygen;
-                    }
-                }
-
-                if (oxygenDelta > maxFlow) { oxygenDelta = maxFlow; }
-                if (oxygenDelta > 0.0f)
-                {
-                    linkedHull.Oxygen -= oxygenDelta * deltaTime;
-                    oxygenFlowFromOthers += oxygenDelta;
-                }
-            }
-        }
-
-        float totalFlow = vent.OxygenFlowBlockedTime > 0f ? 0f : oxygenFlow + oxygenFlowFromOthers;
-        ref float smoothed = ref ventSmoothedFlowRef!(vent);
-        ref double lastTime = ref ventLastOxygenFlowTimeRef!(vent);
-
-        if (totalFlow > 0.0f)
-        {
-            smoothed = totalFlow;
-            lastTime = Timing.TotalTime;
-        }
-        else if (Timing.TotalTime > lastTime + 1.0)
-        {
-            if (smoothed > 1.0f)
-            {
-                smoothed = MathHelper.Lerp(smoothed, 0.0f, deltaTime * 10.0f);
-            }
-            else
-            {
-                smoothed = Math.Max(smoothed - deltaTime, 0.0f);
-            }
-        }
-
-        if (vent.ShouldOxygenFlowToHull)
-        {
-            hull.Oxygen += totalFlow * deltaTime;
-        }
-
-        oxygenFlow = Math.Max(oxygenFlow - deltaTime * 1000.0f, 0.0f);
-        VentCachedHits++;
-    }
-
-    private static bool Pre_Vent_Update(Vent __instance, float deltaTime)
-    {
-        if (ventOxygenFlowRef == null || linkedListVersionRef == null) { return true; }
-        Item item = __instance.Item;
-        UpdateVentFast(__instance, item, GetItemMeta(item), deltaTime);
-        return false;
     }
 
     private static TargetIdTagCache GetOrCreateTagCache(object rawSet)
@@ -3978,737 +2170,9 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         ItemApplySEFastHits++;
     }
 
-    private static void Post_PowerTransfer_MarkDirty(PowerTransfer __instance)
+    private static void Post_PowerTransfer_MarkDirty()
     {
         PtDirtyEpoch++;
-        Item? item = __instance.Item;
-        if (item != null && itemMetaTable.TryGet(item, out ItemFastMeta? meta))
-        {
-            meta.PtNeedsRefreshConnections = true;
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void RefreshConnectionsIfDirty(PowerTransfer pt, Item item, ItemFastMeta meta)
-    {
-        List<Connection>? conns = item.Connections;
-        if (conns == null) { return; }
-        if (meta.PtNeedsRefreshConnections || ptConnDirtyRef!(pt).Count != conns.Count)
-        {
-            callPtRefreshConnections!(pt);
-            meta.PtNeedsRefreshConnections = false;
-        }
-    }
-
-    private static void UpdatePowerTransferFast(PowerTransfer pt, Item item, ItemFastMeta meta, float deltaTime)
-    {
-        RefreshConnectionsIfDirty(pt, item, meta);
-
-        if (Timing.TotalTime > ptExtraLoadSetTimeRef!(pt) + 1.0)
-        {
-            ref float extraLoad = ref ptExtraLoadRef!(pt);
-            if (extraLoad > 0.0f)
-            {
-                extraLoad = Math.Max(extraLoad - 1000.0f * deltaTime, 0.0f);
-            }
-            else if (extraLoad < 0.0f)
-            {
-                extraLoad = Math.Min(extraLoad + 1000.0f * deltaTime, 0.0f);
-            }
-        }
-
-        if (!pt.CanTransfer)
-        {
-            PowerTransferFastHits++;
-            return;
-        }
-
-        ref bool isBroken = ref ptIsBrokenRef!(pt);
-        if (isBroken)
-        {
-            pt.SetAllConnectionsDirty();
-            isBroken = false;
-        }
-
-        if (pt.HasAnyStatusEffects)
-        {
-            ApplyItemComponentStatusEffectsDirect(pt, ActionType.OnActive, deltaTime);
-        }
-
-        Connection? pwrConn = meta.PowerValOutConn;
-        Connection? loadConn = meta.LoadValOutConn;
-        bool pwrWired = pwrConn != null && MapEntitySparseLoopOpt.IsConnectionWired(pwrConn);
-        bool loadWired = loadConn != null && MapEntitySparseLoopOpt.IsConnectionWired(loadConn);
-        bool uiSelected = MapEntitySparseLoopOpt.ShouldUpdateUnwiredSignal(item);
-
-        if (pwrWired || loadWired || uiSelected)
-        {
-            float powerReadingOut = 0.0f;
-            float loadReadingOut = ptExtraLoadRef!(pt);
-            float pLoad = ptPowerLoadRef!(pt);
-            if (pLoad < 0.0f)
-            {
-                powerReadingOut = -pLoad;
-                loadReadingOut = 0.0f;
-            }
-            Connection? pOut = GetSinglePowerOut(pt);
-            if (pOut != null && pOut.Grid != null)
-            {
-                powerReadingOut = pOut.Grid.Power;
-                loadReadingOut = pOut.Grid.Load;
-            }
-
-            if (pwrConn != null && (pwrWired || uiSelected))
-            {
-                int roundedPwr = (int)Math.Round(powerReadingOut);
-                ref int prevPwr = ref ptPrevSentPowerRef!(pt);
-                ref string? pwrSig = ref ptPowerSignalRef!(pt);
-                if (prevPwr != roundedPwr || pwrSig == null)
-                {
-                    prevPwr = roundedPwr;
-                    pwrSig = roundedPwr.ToString();
-                }
-                if (pwrWired) { SendSignalDirect(item, makeSignal!(pwrSig, 0, null, item, 0.0f, 1.0f), pwrConn); }
-                else
-                {
-                    if (item.LastSentSignalRecipients.Count > 0) { item.LastSentSignalRecipients.Clear(); }
-                    connectionLastSentRef!(pwrConn) = makeSignal!(pwrSig, 0, null, item, 0.0f, 1.0f);
-                }
-            }
-
-            if (loadConn != null && (loadWired || uiSelected))
-            {
-                int roundedLoad = (int)Math.Round(loadReadingOut);
-                ref int prevLoad = ref ptPrevSentLoadRef!(pt);
-                ref string? loadSig = ref ptLoadSignalRef!(pt);
-                if (prevLoad != roundedLoad || loadSig == null)
-                {
-                    prevLoad = roundedLoad;
-                    loadSig = roundedLoad.ToString();
-                }
-                if (loadWired) { SendSignalDirect(item, makeSignal!(loadSig, 0, null, item, 0.0f, 1.0f), loadConn); }
-                else
-                {
-                    if (item.LastSentSignalRecipients.Count > 0) { item.LastSentSignalRecipients.Clear(); }
-                    connectionLastSentRef!(loadConn) = makeSignal!(loadSig, 0, null, item, 0.0f, 1.0f);
-                }
-            }
-        }
-        else if (item.LastSentSignalRecipients.Count > 0)
-        {
-            item.LastSentSignalRecipients.Clear();
-        }
-
-        if (pt.CanBeOverloaded && item.Repairables.Count > 0)
-        {
-            float maxOverVoltage = Math.Max(pt.OverloadVoltage, 1.0f);
-            bool overload = FastGetVoltage(pt) > maxOverVoltage && GameMain.GameSession is not { RoundDuration: < 5 };
-            pt.Overload = overload;
-            if (overload && GameMain.NetworkMember is not { IsClient: true })
-            {
-                callPtUpdateOvervoltage!(pt, deltaTime);
-            }
-        }
-
-        PowerTransferFastHits++;
-    }
-
-    private static bool Pre_PowerTransfer_Update(PowerTransfer __instance, float deltaTime)
-    {
-        if (ptConnDirtyRef == null || __instance.GetType() != typeof(PowerTransfer))
-        {
-            return true;
-        }
-        Item item = __instance.Item;
-        UpdatePowerTransferFast(__instance, item, GetItemMeta(item), deltaTime);
-        return false;
-    }
-
-    private static void UpdateRelayFast(PowerTransfer relay, Item item, ItemFastMeta meta, float deltaTime)
-    {
-        RefreshConnectionsIfDirty(relay, item, meta);
-
-        bool isOn = relayGetIsOn!(relay);
-        SendSignalCached(item, meta.StateOutConn, isOn ? "1" : "0");
-
-        Connection? pwrConn = meta.PowerValOutConn;
-        if (pwrConn != null && MapEntitySparseLoopOpt.NeedsSignalOutput(item, pwrConn))
-        {
-            int roundedPwr = (int)Math.Round(-ptPowerLoadRef!(relay));
-            SendIntSignalCached(item, pwrConn, roundedPwr, ref meta.PrevRelayPowerInt, ref meta.PrevRelayPowerStr);
-        }
-
-        Connection? loadConn = meta.LoadValOutConn;
-        if (loadConn != null && MapEntitySparseLoopOpt.NeedsSignalOutput(item, loadConn))
-        {
-            Connection? pOut = GetSinglePowerOut(relay);
-            float dispLoad = (pOut != null && pOut.Grid != null) ? pOut.Grid.Load : 0.0f;
-            int roundedLoad = (int)Math.Round(dispLoad);
-            SendIntSignalCached(item, loadConn, roundedLoad, ref meta.PrevRelayLoadInt, ref meta.PrevRelayLoadStr);
-        }
-
-        ref bool isBroken = ref ptIsBrokenRef!(relay);
-        if (isBroken)
-        {
-            relay.SetAllConnectionsDirty();
-            isBroken = false;
-        }
-
-        if (relay.HasAnyStatusEffects)
-        {
-            ApplyItemComponentStatusEffectsDirect(relay, ActionType.OnActive, deltaTime);
-        }
-
-        if (relay.CanBeOverloaded && item.Repairables.Count > 0 && FastGetVoltage(relay) > relay.OverloadVoltage)
-        {
-            item.Condition = 0.0f;
-        }
-
-        RelayFastHits++;
-    }
-
-    private static bool Pre_RelayComponent_Update(PowerTransfer __instance, float deltaTime)
-    {
-        if (ptConnDirtyRef == null || relayGetIsOn == null) { return true; }
-        Item item = __instance.Item;
-        UpdateRelayFast(__instance, item, GetItemMeta(item), deltaTime);
-        return false;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int GetHullWaterPercentage(Hull hull)
-    {
-        return hull.WaterVolume / hull.Rect.Width > 1.0f
-            ? MathHelper.Clamp((int)Math.Ceiling(hull.WaterPercentage), 0, 100)
-            : 0;
-    }
-
-    private static void UpdateWaterDetectorFast(ItemComponent wd, Item item, ItemFastMeta meta, float deltaTime)
-    {
-        Hull? hull = item.CurrentHull;
-        int waterPct = hull != null ? GetHullWaterPercentage(hull) : 0;
-
-        float delay = wdGetDelay!(wd);
-        bool isInWater = wdGetIsInWater!(wd);
-        if (delay > 0.0f)
-        {
-            wdSetDelay!(wd, delay - deltaTime);
-        }
-        else
-        {
-            bool prevState = isInWater;
-            isInWater = false;
-            if (item.InWater)
-            {
-                isInWater = true;
-            }
-            else if (hull != null && waterPct > 0)
-            {
-                if (hull.Surface > item.Rect.Y - item.Rect.Height)
-                {
-                    isInWater = true;
-                }
-            }
-            if (prevState != isInWater)
-            {
-                wdSetIsInWater!(wd, isInWater);
-                wdSetDelay!(wd, 1.0f);
-            }
-        }
-
-        string? signalOut = isInWater ? wdGetOutput!(wd) : wdGetFalseOutput!(wd);
-        if (!string.IsNullOrEmpty(signalOut))
-        {
-            SendSignalCached(item, meta.SignalOutConn, signalOut);
-        }
-
-        if (hull != null)
-        {
-            Connection? pctConn = meta.WaterPctConn;
-            if (pctConn != null && MapEntitySparseLoopOpt.NeedsSignalOutput(item, pctConn, out bool wired))
-            {
-                int prevPct = wdGetPrevPct!(wd);
-                string? pctSig = wdGetPctSig!(wd);
-                if (prevPct != waterPct || pctSig == null)
-                {
-                    wdSetPrevPct!(wd, waterPct);
-                    pctSig = waterPct.ToString();
-                    wdSetPctSig!(wd, pctSig);
-                }
-                if (wired) { SendSignalDirect(item, makeSignal!(pctSig, 0, null, item, 0.0f, 1.0f), pctConn); }
-                else
-                {
-                    if (item.LastSentSignalRecipients.Count > 0) { item.LastSentSignalRecipients.Clear(); }
-                    connectionLastSentRef!(pctConn) = makeSignal!(pctSig, 0, null, item, 0.0f, 1.0f);
-                }
-            }
-        }
-
-        Connection? hpConn = meta.HighPressureConn;
-        if (hpConn != null)
-        {
-            SendSignalCached(item, hpConn, (hull == null || hull.LethalPressure > 5.0f) ? "1" : "0");
-        }
-
-        WaterDetectorFastHits++;
-    }
-
-    private static bool Pre_WaterDetector_Update(ItemComponent __instance, float deltaTime)
-    {
-        if (wdGetDelay == null) { return true; }
-        Item item = __instance.Item;
-        UpdateWaterDetectorFast(__instance, item, GetItemMeta(item), deltaTime);
-        return false;
-    }
-
-    private static void UpdatePowerContainerFast(PowerContainer pc, Item item, ItemFastMeta meta, float deltaTime)
-    {
-        float charge = pcChargeRef!(pc);
-        ref float adjustedCap = ref pcAdjustedCapRef!(pc);
-        ref float lastSentCharge = ref pcLastSentChargeRef!(pc);
-
-        if (Math.Abs(charge - lastSentCharge) / adjustedCap > 0.05f)
-        {
-#if SERVER
-            if (GameMain.Server != null && item.FullyInitialized)
-            {
-                item.CreateServerEvent(pc);
-            }
-#endif
-            lastSentCharge = charge;
-        }
-
-        if (item.Connections == null)
-        {
-            PowerContainerFastHits++;
-            return;
-        }
-
-        adjustedCap = pc.GetCapacity();
-        pcIsRunningRef!(pc) = true;
-
-        if (charge > 0.0f && pc.HasAnyStatusEffects)
-        {
-            ApplyItemComponentStatusEffectsDirect(pc, ActionType.OnActive, deltaTime);
-        }
-
-        if (meta.PowerValOutConn != null && MapEntitySparseLoopOpt.NeedsSignalOutput(item, meta.PowerValOutConn))
-        {
-            SendIntSignalCached(item, meta.PowerValOutConn, (int)Math.Round(pc.CurrPowerOutput), ref meta.PrevPcPower, ref meta.PrevPcPowerStr);
-        }
-
-        if (meta.LoadValOutConn != null && MapEntitySparseLoopOpt.NeedsSignalOutput(item, meta.LoadValOutConn))
-        {
-            Connection? pOut = GetSinglePowerOut(pc);
-            float loadReading = (pOut != null && pOut.Grid != null) ? pOut.Grid.Load : 0.0f;
-            SendIntSignalCached(item, meta.LoadValOutConn, (int)Math.Round(loadReading), ref meta.PrevPcLoad, ref meta.PrevPcLoadStr);
-        }
-
-        if (meta.ChargeConn != null && MapEntitySparseLoopOpt.NeedsSignalOutput(item, meta.ChargeConn))
-        {
-            SendIntSignalCached(item, meta.ChargeConn, (int)Math.Round(charge), ref meta.PrevPcCharge, ref meta.PrevPcChargeStr);
-        }
-
-        if (meta.ChargePctConn != null && MapEntitySparseLoopOpt.NeedsSignalOutput(item, meta.ChargePctConn))
-        {
-            SendIntSignalCached(item, meta.ChargePctConn, (int)Math.Round(charge / adjustedCap * 100.0f), ref meta.PrevPcChargePct, ref meta.PrevPcChargePctStr);
-        }
-
-        if (meta.ChargeRateConn != null && MapEntitySparseLoopOpt.NeedsSignalOutput(item, meta.ChargeRateConn))
-        {
-            SendIntSignalCached(item, meta.ChargeRateConn, (int)Math.Round(pcRechargeSpeedRef!(pc) / pcMaxRechargeSpeedRef!(pc) * 100.0f), ref meta.PrevPcChargeRate, ref meta.PrevPcChargeRateStr);
-        }
-
-        PowerContainerFastHits++;
-    }
-
-    private static bool Pre_PowerContainer_Update(PowerContainer __instance, float deltaTime)
-    {
-        if (pcChargeRef == null) { return true; }
-        Item item = __instance.Item;
-        UpdatePowerContainerFast(__instance, item, GetItemMeta(item), deltaTime);
-        return false;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryUpdateDelayFast(ItemComponent delay, ItemFastMeta meta)
-    {
-        if (delayGetQueueCount!(delay) == 0)
-        {
-            delay.IsActive = false;
-            BoolDelayFastHits++;
-            return true;
-        }
-
-        Connection? outConn = meta.SignalOutConn;
-        if (outConn == null) { return false; }
-
-        delayStepAndSend!(delay, outConn);
-        BoolDelayFastHits++;
-        return true;
-    }
-
-    private static bool Pre_DelayComponent_Update(ItemComponent __instance)
-    {
-        if (delayGetQueueCount == null || delayStepAndSend == null) { return true; }
-        return !TryUpdateDelayFast(__instance, GetItemMeta(__instance.Item));
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void UpdateBoolOpFast(ItemComponent bo, Item item, ItemFastMeta meta, float deltaTime)
-    {
-        float[] timeSince = boolOpGetTimeSince!(bo);
-        float timeFrame = boolOpGetTimeFrame!(bo);
-        int receivedInputs = 0;
-        bool allInputsTimedOut = true;
-        for (int i = 0; i < timeSince.Length; i++)
-        {
-            if (timeSince[i] <= timeFrame)
-            {
-                allInputsTimedOut = false;
-                receivedInputs++;
-            }
-            timeSince[i] += deltaTime;
-        }
-
-        bool state = boolOpCallGetOutput!(bo, receivedInputs);
-        string? signalOut = state ? boolOpGetOutput!(bo) : boolOpGetFalseOutput!(bo);
-        if (string.IsNullOrEmpty(signalOut))
-        {
-            if (!state && allInputsTimedOut) { bo.IsActive = false; }
-            BoolDelayFastHits++;
-            return;
-        }
-
-        Character?[] senders = boolOpGetSenders!(bo);
-        SendSignalCached(item, meta.SignalOutConn, signalOut, stepsTaken: 0, sender: senders[0] ?? senders[1]);
-        BoolDelayFastHits++;
-    }
-
-    private static bool Pre_BooleanOperator_Update(ItemComponent __instance, float deltaTime)
-    {
-        if (boolOpGetTimeSince == null || boolOpCallGetOutput == null) { return true; }
-        Item item = __instance.Item;
-        UpdateBoolOpFast(__instance, item, GetItemMeta(item), deltaTime);
-        return false;
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static SignalRecvSlot[] BuildSignalReceivers(List<ItemComponent> comps)
-    {
-        int count = comps.Count;
-        int kept = 0;
-        for (int i = 0; i < count; i++)
-        {
-            Type t = comps[i].GetType();
-            if (t == typeof(ConnectionPanel) || t == typeof(Repairable) || t == typeof(Holdable))
-            {
-                continue;
-            }
-            kept++;
-        }
-        if (kept == 0) { return Array.Empty<SignalRecvSlot>(); }
-
-        var slots = new SignalRecvSlot[kept];
-        int idx = 0;
-        for (int i = 0; i < count; i++)
-        {
-            ItemComponent ic = comps[i];
-            Type t = ic.GetType();
-            if (t == typeof(ConnectionPanel) || t == typeof(Repairable) || t == typeof(Holdable))
-            {
-                continue;
-            }
-            SignalRecvKind kind = SignalRecvKind.Generic;
-            if (t == typeof(Door)) { kind = SignalRecvKind.Door; }
-            else if (t == typeof(LightComponent)) { kind = SignalRecvKind.Light; }
-            else if (boolOpType != null && boolOpType.IsAssignableFrom(t) &&
-                     boolOpGetTimeSince != null && boolOpGetSenders != null &&
-                     t.GetMethod(nameof(ItemComponent.ReceiveSignal), BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly) == null)
-            {
-                kind = SignalRecvKind.BoolOp;
-            }
-            else if (ReferenceEquals(t, notCompType) && notSetSignalReceived != null)
-            {
-                kind = SignalRecvKind.Not;
-            }
-            slots[idx++] = new SignalRecvSlot { Comp = ic, Kind = kind };
-        }
-        return slots;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void SendSignalIntoConnectionFast(Signal signal, Connection conn)
-    {
-        connectionLastRecvRef!(conn) = signal;
-        Item targetItem = conn.Item;
-        string connName = conn.Name;
-        string sigVal = signal.value;
-
-        ItemFastMeta targetMeta = GetItemMeta(targetItem);
-        List<ItemComponent> comps = targetItem.Components;
-        int ver = compListVersionRef!(comps);
-        if (targetMeta.AllCompListVersion != ver)
-        {
-            targetMeta.SignalReceivers = BuildSignalReceivers(comps);
-            targetMeta.AllCompListVersion = ver;
-        }
-
-        SignalRecvSlot[] slots = targetMeta.SignalReceivers;
-        uint rMask = directRecvMask;
-        for (int i = 0; i < slots.Length; i++)
-        {
-            ItemComponent ic = slots[i].Comp;
-            if (ic.IgnoreSignals) { continue; }
-
-            SignalRecvKind kind = slots[i].Kind;
-            if (kind == SignalRecvKind.Generic || (rMask & (1u << (int)kind)) == 0)
-            {
-                ic.ReceiveSignal(signal, conn);
-                continue;
-            }
-
-            switch (kind)
-            {
-                case SignalRecvKind.Door:
-                {
-                    Door door = (Door)ic;
-                    if (door.IsStuck || door.IsJammed) { NoopReceiverSkips++; continue; }
-                    if (connName == "set_state" && door.PredictedState == null && doorIsOpenRef!(door) == (sigVal != "0"))
-                    {
-                        NoopReceiverSkips++;
-                        continue;
-                    }
-                    if (connName == "toggle" && sigVal == "0")
-                    {
-                        NoopReceiverSkips++;
-                        continue;
-                    }
-                    door.ReceiveSignal(signal, conn);
-                    break;
-                }
-                case SignalRecvKind.Light:
-                {
-                    LightComponent lc = (LightComponent)ic;
-                    if (connName == "set_state")
-                    {
-                        bool want = sigVal != "0";
-                        if (lc.IsOn == want && lc.IsActive == want)
-                        {
-                            NoopReceiverSkips++;
-                            continue;
-                        }
-                    }
-                    else if (connName == "toggle" && sigVal == "0")
-                    {
-                        NoopReceiverSkips++;
-                        continue;
-                    }
-                    lc.ReceiveSignal(signal, conn);
-                    break;
-                }
-                case SignalRecvKind.BoolOp:
-                {
-                    if (connName == "signal_in1")
-                    {
-                        if (sigVal == "0") { NoopReceiverSkips++; continue; }
-                        boolOpGetTimeSince!(ic)[0] = 0.0f;
-                        boolOpGetSenders!(ic)[0] = signal.sender;
-                        ic.IsActive = true;
-                        MapEntitySparseLoopOpt.NotifyBoolOpWoke(targetItem, ic);
-                        continue;
-                    }
-                    if (connName == "signal_in2")
-                    {
-                        if (sigVal == "0") { NoopReceiverSkips++; continue; }
-                        boolOpGetTimeSince!(ic)[1] = 0.0f;
-                        boolOpGetSenders!(ic)[1] = signal.sender;
-                        ic.IsActive = true;
-                        MapEntitySparseLoopOpt.NotifyBoolOpWoke(targetItem, ic);
-                        continue;
-                    }
-                    ic.ReceiveSignal(signal, conn);
-                    break;
-                }
-                case SignalRecvKind.Not:
-                {
-                    if (connName != "signal_in") { NoopReceiverSkips++; continue; }
-                    Signal outSig = signal;
-                    outSig.value = string.IsNullOrEmpty(sigVal) || sigVal == "0" ? "1" : "0";
-                    outSig.power = 0.0f;
-                    Connection? notOut = targetMeta.SignalOutConn;
-                    if (notOut != null)
-                    {
-                        if (outSig.stepsTaken < 5)
-                        {
-                            if (MapEntitySparseLoopOpt.IsConnectionWired(notOut))
-                            {
-                                SendSignalDirect(targetItem, outSig, notOut);
-                            }
-                            else
-                            {
-                                if (targetItem.LastSentSignalRecipients.Count > 0)
-                                {
-                                    targetItem.LastSentSignalRecipients.Clear();
-                                }
-                                ref Signal lastSent = ref connectionLastSentRef!(notOut);
-                                if (MapEntitySparseLoopOpt.ShouldUpdateUnwiredSignal(targetItem) || !string.Equals(lastSent.value, outSig.value, StringComparison.Ordinal))
-                                {
-                                    lastSent = outSig;
-                                }
-                            }
-                        }
-                        else
-                        {
-                            outSig.source ??= targetItem;
-                            targetItem.SendSignal(outSig, notOut);
-                        }
-                    }
-                    notSetSignalReceived!(ic, true);
-                    continue;
-                }
-                default:
-                    ic.ReceiveSignal(signal, conn);
-                    break;
-            }
-        }
-
-        List<StatusEffect>? effects = conn.Effects;
-        if (effects == null || sigVal == "0") { return; }
-        int eCount = effects.Count;
-        float step = (float)Timing.Step;
-        for (int i = 0; i < eCount; i++)
-        {
-            ApplyItemStatusEffectDirect(targetItem, effects[i], ActionType.OnUse, step);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool SendConnectionSignalBodyFast(Connection conn, Signal signal, HashSet<Identifier>? luaSigIds)
-    {
-        connectionLastSentRef!(conn) = signal;
-        ref bool enumWires = ref connectionEnumeratingWiresRef!(conn);
-        enumWires = true;
-
-        Item thisItem = conn.Item;
-        List<Connection>? srcRecips = signal.source?.LastSentSignalRecipients;
-        bool checkPrefabSig = luaSigIds != null;
-        bool anyPrefabSigMatch = false;
-
-#if SERVER
-        List<Connection> recips = conn.Recipients;
-        for (int i = 0; i < recips.Count; i++)
-        {
-            Connection recipient = recips[i];
-            if (recipient == null) { continue; }
-            if (checkPrefabSig && recipient.Item?.Prefab is { } rPrefab && luaSigIds!.Contains(rPrefab.Identifier))
-            {
-                anyPrefabSigMatch = true;
-            }
-            if (ReferenceEquals(recipient.Item, thisItem)) { continue; }
-            if (srcRecips != null)
-            {
-                int srCount = srcRecips.Count;
-                if (srCount > 0 && ReferenceEquals(srcRecips[srCount - 1], recipient)) { continue; }
-                srcRecips.Add(recipient);
-            }
-            SendSignalIntoConnectionFast(signal, recipient);
-        }
-#else
-        HashSet<Wire> wires = connectionWiresRef!(conn);
-        if (wires.Count > 0)
-        {
-            if (MapEntitySparseLoopOpt.CanFastWireRegister)
-            {
-                bool colorComputed = false;
-                Color signalColor = default;
-                float nowUnpaused = (float)Timing.TotalTimeUnpaused;
-                foreach (Wire wire in wires)
-                {
-                    Connection[] wConns = wire.Connections;
-                    bool fromFirst = ReferenceEquals(conn, wConns[0]);
-                    Connection? recipient = fromFirst
-                        ? wConns[1]
-                        : (ReferenceEquals(conn, wConns[1]) ? wConns[0] : null);
-                    if (recipient == null) { continue; }
-                    if (checkPrefabSig && recipient.Item?.Prefab is { } rPrefab && luaSigIds!.Contains(rPrefab.Identifier))
-                    {
-                        anyPrefabSigMatch = true;
-                    }
-                    if (ReferenceEquals(recipient.Item, thisItem)) { continue; }
-                    if (srcRecips != null)
-                    {
-                        int srCount = srcRecips.Count;
-                        if (srCount > 0 && ReferenceEquals(srcRecips[srCount - 1], recipient)) { continue; }
-                        srcRecips.Add(recipient);
-                    }
-                    if (!colorComputed)
-                    {
-                        signalColor = MapEntitySparseLoopOpt.GetWireSignalColorFast(signal.value);
-                        colorComputed = true;
-                    }
-                    MapEntitySparseLoopOpt.RegisterWireSignalFast(wire, conn, signalColor, nowUnpaused);
-                    SendSignalIntoConnectionFast(signal, recipient);
-                }
-            }
-            else
-            {
-                foreach (Wire wire in wires)
-                {
-                    Connection? recipient = wire.OtherConnection(conn);
-                    if (recipient == null) { continue; }
-                    if (checkPrefabSig && recipient.Item?.Prefab is { } rPrefab && luaSigIds!.Contains(rPrefab.Identifier))
-                    {
-                        anyPrefabSigMatch = true;
-                    }
-                    if (ReferenceEquals(recipient.Item, thisItem)) { continue; }
-                    if (srcRecips != null)
-                    {
-                        int srCount = srcRecips.Count;
-                        if (srCount > 0 && ReferenceEquals(srcRecips[srCount - 1], recipient)) { continue; }
-                        srcRecips.Add(recipient);
-                    }
-                    wire.RegisterSignal(signal, source: conn);
-                    SendSignalIntoConnectionFast(signal, recipient);
-                }
-            }
-        }
-#endif
-
-        List<CircuitBoxConnection> cbConns = conn.CircuitBoxConnections;
-        int cbCount = cbConns.Count;
-        for (int i = 0; i < cbCount; i++)
-        {
-            cbConns[i].ReceiveSignal(signal);
-        }
-
-        enumWires = false;
-
-        HashSet<Wire> removedWires = connectionRemovedWiresRef!(conn);
-        if (removedWires.Count > 0)
-        {
-            HashSet<Wire> w = connectionWiresRef!(conn);
-            foreach (Wire rw in removedWires)
-            {
-                w.Remove(rw);
-            }
-            removedWires.Clear();
-        }
-
-        ConnFastSends++;
-        if (anyPrefabSigMatch)
-        {
-            LuaCsFastPath.DispatchPrefabSignalHooks(conn, signal, luaSigIds!);
-            return true;
-        }
-        return false;
-    }
-
-    private static bool Pre_Connection_SendSignal(Connection __instance, Signal signal)
-    {
-        if (connectionLastSentRef == null || connectionWiresRef == null) { return true; }
-        SendConnectionSignalBodyFast(__instance, signal, luaSigIds: null);
-        return false;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -4735,581 +2199,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
     {
         if (inventorySlotsRef == null || itemSlotItemsRef == null) { return true; }
         __result = CountNonBrokenItemsFast(__instance);
-        return false;
-    }
-
-    private static FastActiveCond[] BuildActiveCondEntries(Item item, List<PropertyConditional> conds)
-    {
-        int count = conds.Count;
-        var entries = new FastActiveCond[count];
-        List<ItemComponent> comps = item.Components;
-
-        for (int i = 0; i < count; i++)
-        {
-            PropertyConditional cond = conds[i];
-            var entry = new FastActiveCond
-            {
-                Kind = FastCondKind.Fallback,
-                Cond = cond,
-                Op = cond.ComparisonOperator,
-                FloatVal = cond.FloatValue ?? 0.0f,
-                BoolVal = cond.AttributeValue != null && cond.AttributeValue.IsTrueString(),
-                IsNotEquals = cond.ComparisonOperator == PropertyConditional.ComparisonOperatorType.NotEquals
-            };
-
-            if (!cond.TargetContainer &&
-                cond.Type == PropertyConditional.ConditionType.PropertyValueOrAffliction)
-            {
-                string? targetCompName = cond.TargetItemComponent;
-                Identifier attr = cond.AttributeName;
-
-                if (cond.TargetContainedItem)
-                {
-                    if (string.IsNullOrEmpty(targetCompName) && cond.FloatValue.HasValue &&
-                        getOwnInventoriesCount != null && getOwnInventoryAt != null &&
-                        inventorySlotsRef != null && itemSlotItemsRef != null)
-                    {
-                        if (attr == "conditionpercentage") { entry.Kind = FastCondKind.ContainedItemConditionPercentage; }
-                        else if (attr == "condition") { entry.Kind = FastCondKind.ContainedItemCondition; }
-                    }
-                }
-                else if (string.IsNullOrEmpty(targetCompName))
-                {
-                    if (cond.FloatValue.HasValue)
-                    {
-                        if (attr == "conditionpercentage") { entry.Kind = FastCondKind.ItemConditionPercentage; }
-                        else if (attr == "condition") { entry.Kind = FastCondKind.ItemCondition; }
-                    }
-                }
-                else
-                {
-                    ItemComponent? matched = null;
-                    int matchCount = 0;
-                    for (int c = 0; c < comps.Count; c++)
-                    {
-                        if (comps[c].Name == targetCompName)
-                        {
-                            matched = comps[c];
-                            matchCount++;
-                        }
-                    }
-
-                    if (matchCount == 1 && matched != null)
-                    {
-                        entry.TargetComp = matched;
-                        bool isEqOrNeq = cond.ComparisonOperator == PropertyConditional.ComparisonOperatorType.Equals ||
-                                         cond.ComparisonOperator == PropertyConditional.ComparisonOperatorType.NotEquals;
-
-                        if (matched is PowerTransfer && isEqOrNeq && attr == "overload")
-                        {
-                            entry.Kind = FastCondKind.PowerTransferOverload;
-                        }
-                        else if (matched is Powered && cond.FloatValue.HasValue && attr == "voltage")
-                        {
-                            entry.Kind = FastCondKind.PoweredVoltage;
-                        }
-                        else if (matched is DockingPort && isEqOrNeq && attr == "docked")
-                        {
-                            entry.Kind = FastCondKind.DockingPortDocked;
-                        }
-                        else if (matched is PowerContainer && cond.FloatValue.HasValue)
-                        {
-                            if (attr == "rechargeratio") { entry.Kind = FastCondKind.PowerContainerRechargeRatio; }
-                            else if (attr == "currpowerconsumption") { entry.Kind = FastCondKind.PowerContainerCurrPower; }
-                        }
-                        else if (matched is ItemContainer && cond.FloatValue.HasValue && attr == "containednonbrokenitemcount")
-                        {
-                            entry.Kind = FastCondKind.ItemContainerNonBrokenCount;
-                        }
-                        else if (matched is Controller && isEqOrNeq && attr == "state")
-                        {
-                            entry.Kind = FastCondKind.ControllerState;
-                        }
-                        else if (matched is Engine && cond.FloatValue.HasValue && attr == "currentvolume")
-                        {
-                            entry.Kind = FastCondKind.EngineCurrentVolume;
-                        }
-                        else if (matched is Repairable && cond.FloatValue.HasValue && attr == "stressdeteriorationmultiplier")
-                        {
-                            entry.Kind = FastCondKind.RepairableStressMult;
-                        }
-                    }
-                }
-            }
-
-            entries[i] = entry;
-        }
-
-        return entries;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool EvalFastActiveCond(Item item, ref FastActiveCond e)
-    {
-        switch (e.Kind)
-        {
-            case FastCondKind.PowerTransferOverload:
-                ItemFastCondHits++;
-                return (((PowerTransfer)e.TargetComp!).Overload == e.BoolVal) != e.IsNotEquals;
-
-            case FastCondKind.ItemConditionPercentage:
-                ItemFastCondHits++;
-                return PropertyConditional.CompareFloat(item.ConditionPercentage, e.FloatVal, e.Op);
-
-            case FastCondKind.PoweredVoltage:
-                ItemFastCondHits++;
-                return PropertyConditional.CompareFloat(FastGetVoltage((Powered)e.TargetComp!), e.FloatVal, e.Op);
-
-            case FastCondKind.DockingPortDocked:
-                ItemFastCondHits++;
-                return (((DockingPort)e.TargetComp!).Docked == e.BoolVal) != e.IsNotEquals;
-
-            case FastCondKind.PowerContainerRechargeRatio:
-                ItemFastCondHits++;
-                return PropertyConditional.CompareFloat(((PowerContainer)e.TargetComp!).RechargeRatio, e.FloatVal, e.Op);
-
-            case FastCondKind.PowerContainerCurrPower:
-                ItemFastCondHits++;
-                return PropertyConditional.CompareFloat(((PowerContainer)e.TargetComp!).CurrPowerConsumption, e.FloatVal, e.Op);
-
-            case FastCondKind.ItemContainerNonBrokenCount:
-                ItemFastCondHits++;
-                return PropertyConditional.CompareFloat(CountNonBrokenItemsFast((ItemContainer)e.TargetComp!), e.FloatVal, e.Op);
-
-            case FastCondKind.ItemCondition:
-                ItemFastCondHits++;
-                return PropertyConditional.CompareFloat(item.Condition, e.FloatVal, e.Op);
-
-            case FastCondKind.ContainedItemConditionPercentage:
-            case FastCondKind.ContainedItemCondition:
-            {
-                ItemFastCondHits++;
-                bool pct = e.Kind == FastCondKind.ContainedItemConditionPercentage;
-                int invCount = getOwnInventoriesCount!(item);
-                var getSlots = inventorySlotsRef!;
-                var getSlotItems = itemSlotItemsRef!;
-                for (int iv = 0; iv < invCount; iv++)
-                {
-                    ItemInventory inv = getOwnInventoryAt!(item, iv);
-                    Inventory.ItemSlot[] slots = getSlots(inv);
-                    for (int s = 0; s < slots.Length; s++)
-                    {
-                        List<Item> slotItems = getSlotItems(slots[s]);
-                        int sc = slotItems.Count;
-                        for (int k = 0; k < sc; k++)
-                        {
-                            Item ci = slotItems[k];
-                            float val = pct ? ci.ConditionPercentage : ci.Condition;
-                            if (PropertyConditional.CompareFloat(val, e.FloatVal, e.Op))
-                            {
-                                return true;
-                            }
-                        }
-                    }
-                }
-                return false;
-            }
-
-            case FastCondKind.ControllerState:
-                ItemFastCondHits++;
-                return (((Controller)e.TargetComp!).State == e.BoolVal) != e.IsNotEquals;
-
-            case FastCondKind.EngineCurrentVolume:
-                ItemFastCondHits++;
-                return PropertyConditional.CompareFloat(((Engine)e.TargetComp!).CurrentVolume, e.FloatVal, e.Op);
-
-            case FastCondKind.RepairableStressMult:
-                ItemFastCondHits++;
-                return PropertyConditional.CompareFloat(((Repairable)e.TargetComp!).StressDeteriorationMultiplier, e.FloatVal, e.Op);
-
-            default:
-                return item.ConditionalMatches(e.Cond);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static byte[] BuildUpdateCompKinds(List<ItemComponent> uComps)
-    {
-        int n = uComps.Count;
-        var kinds = new byte[n];
-        for (int i = 0; i < n; i++)
-        {
-            ItemComponent ic = uComps[i];
-            byte k = (byte)UpdateCompKind.Other;
-            if (ic is LightComponent) { k = (byte)UpdateCompKind.Light; }
-            else if (ic is Repairable) { k = (byte)UpdateCompKind.Repairable; }
-            else if (ic is Door) { k = (byte)UpdateCompKind.Door; }
-            else if (ic is Vent) { k = (byte)UpdateCompKind.Vent; }
-            else if (ic is PowerTransfer pt)
-            {
-                Type ptT = pt.GetType();
-                if (ptT == typeof(PowerTransfer)) { k = (byte)UpdateCompKind.PowerTransfer; }
-                else if (ReferenceEquals(ptT, relayType)) { k = (byte)UpdateCompKind.Relay; }
-            }
-            else if (ic is PowerContainer) { k = (byte)UpdateCompKind.PowerContainer; }
-            else
-            {
-                Type icT = ic.GetType();
-                if (ReferenceEquals(icT, motionSensorType)) { k = (byte)UpdateCompKind.MotionSensor; }
-                else if (ReferenceEquals(icT, waterDetectorType)) { k = (byte)UpdateCompKind.WaterDetector; }
-                else if (ReferenceEquals(icT, delayType)) { k = (byte)UpdateCompKind.Delay; }
-                else if (boolOpType != null && boolOpType.IsAssignableFrom(icT)) { k = (byte)UpdateCompKind.BoolOp; }
-            }
-            kinds[i] = k;
-        }
-        return kinds;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryDispatchComponentByKind(byte kind, ItemComponent ic, Item item, ItemFastMeta meta, float deltaTime)
-    {
-        if ((directUpdateMask & (1u << kind)) == 0)
-        {
-            return false;
-        }
-        switch ((UpdateCompKind)kind)
-        {
-            case UpdateCompKind.Light:
-                return lightBrightnessRef != null && TryUpdateLightFast((LightComponent)ic, item, meta);
-            case UpdateCompKind.Repairable:
-                return repairableIsTinkeringRef != null && TryUpdateRepairableFast((Repairable)ic, item, meta, deltaTime);
-            case UpdateCompKind.Door:
-                return doorIsBrokenRef != null && TryUpdateDoorFast((Door)ic, item, meta, deltaTime);
-            case UpdateCompKind.Vent:
-                if (ventOxygenFlowRef != null && linkedListVersionRef != null)
-                {
-                    UpdateVentFast((Vent)ic, item, meta, deltaTime);
-                    return true;
-                }
-                return false;
-            case UpdateCompKind.PowerTransfer:
-                if (ptConnDirtyRef != null)
-                {
-                    UpdatePowerTransferFast((PowerTransfer)ic, item, meta, deltaTime);
-                    return true;
-                }
-                return false;
-            case UpdateCompKind.Relay:
-                if (ptConnDirtyRef != null && relayGetIsOn != null)
-                {
-                    UpdateRelayFast((PowerTransfer)ic, item, meta, deltaTime);
-                    return true;
-                }
-                return false;
-            case UpdateCompKind.PowerContainer:
-                if (pcChargeRef != null)
-                {
-                    UpdatePowerContainerFast((PowerContainer)ic, item, meta, deltaTime);
-                    return true;
-                }
-                return false;
-            case UpdateCompKind.MotionSensor:
-                if (msReadSignal != null && msStepTimerAndReadScan != null && msSetMotionDetected != null)
-                {
-                    UpdateMotionSensorFast(ic, item, meta, deltaTime);
-                    return true;
-                }
-                return false;
-            case UpdateCompKind.WaterDetector:
-                if (wdGetDelay != null)
-                {
-                    UpdateWaterDetectorFast(ic, item, meta, deltaTime);
-                    return true;
-                }
-                return false;
-            case UpdateCompKind.Delay:
-                return delayGetQueueCount != null && delayStepAndSend != null && TryUpdateDelayFast(ic, meta);
-            case UpdateCompKind.BoolOp:
-                if (boolOpGetTimeSince != null && boolOpCallGetOutput != null)
-                {
-                    UpdateBoolOpFast(ic, item, meta, deltaTime);
-                    return true;
-                }
-                return false;
-            default:
-                return false;
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool Pre_Item_Update(Item __instance, float deltaTime, Camera cam)
-    {
-        if (!__instance.IsActive || __instance.IsDisabled || __instance.IsInRemoveQueue)
-        {
-            return false;
-        }
-        return UpdateActiveItemFast(__instance, deltaTime, cam);
-    }
-
-    internal static bool UpdateActiveItemFast(Item item, float deltaTime, Camera cam)
-    {
-        var hasSEArr = itemHasStatusEffectsRef;
-        if (hasSEArr == null) { return true; }
-
-        ConcurrentQueue<float>? iq = itemImpactQueueRef!(item);
-        if (iq != null)
-        {
-            while (iq.TryDequeue(out float impact))
-            {
-                item.ReceiveImpact(impact);
-            }
-        }
-
-        if (itemIsDroppedStackOwnerRef!(item) && item.body != null)
-        {
-            List<Item>? ds = itemDroppedStackRef!(item);
-            if (ds != null)
-            {
-                Vector2 simPos = item.SimPosition;
-                float rot = item.body.Rotation;
-                for (int i = 0; i < ds.Count; i++)
-                {
-                    Item sub = ds[i];
-                    if (!ReferenceEquals(sub, item))
-                    {
-                        sub.body.Enabled = false;
-                        sub.body.SetTransformIgnoreContacts(simPos, rot);
-                    }
-                }
-            }
-        }
-
-        AITarget? aiTgt = itemAiTargetRef!(item);
-        if (aiTgt != null && aiTgt.NeedsUpdate)
-        {
-            aiTgt.Update(deltaTime);
-        }
-
-        bool[] hasSE = hasSEArr(item);
-        Inventory? parentInv = itemParentInventoryRef!(item);
-        ActionType containedType = parentInv == null ? ActionType.OnNotContained : ActionType.OnContained;
-        bool hasAlways = hasSE[(int)ActionType.Always];
-        bool hasContained = hasSE[(int)containedType];
-        if (hasAlways || hasContained)
-        {
-            Character? ownerChar = (parentInv as CharacterInventory)?.Owner as Character;
-            if (hasAlways)
-            {
-                ApplyItemStatusEffectsDirect(item, ActionType.Always, deltaTime, character: ownerChar);
-            }
-            if (hasContained)
-            {
-                ApplyItemStatusEffectsDirect(item, containedType, deltaTime, character: ownerChar);
-            }
-        }
-
-        List<ItemComponent> uComps = itemUpdateableCompsRef!(item);
-        int uCount = uComps.Count;
-        if (uCount > 0)
-        {
-            ItemFastMeta meta = GetItemMeta(item);
-            float condVal = itemConditionRef!(item);
-            int uVer = compListVersionRef!(uComps);
-            if (meta.UpdateCompListVersion != uVer)
-            {
-                meta.UpdateCompKinds = BuildUpdateCompKinds(uComps);
-                meta.UpdateCompListVersion = uVer;
-                meta.ActiveCondCompCountSnapshot = -1;
-            }
-            byte[] uKinds = meta.UpdateCompKinds;
-            int maxSteps = Math.Max(item.Components.Count, uCount);
-
-            for (int i = 0, steps = 0; i < uCount && steps < maxSteps; i++, steps++)
-            {
-                ItemComponent ic = uComps[i];
-                bool isParentInactive = ic.InheritParentIsActive && ic.Parent is { IsActive: false };
-
-                List<PropertyConditional>? actConds = ic.IsActiveConditionals;
-                if (actConds != null && !isParentInactive)
-                {
-                    if (meta.ActiveCondsBySlot == null || meta.ActiveCondCompCountSnapshot != uCount)
-                    {
-                        meta.ActiveCondsBySlot = new FastActiveCond[]?[uCount];
-                        meta.ActiveCondCompCountSnapshot = uCount;
-                    }
-                    FastActiveCond[]? entries = meta.ActiveCondsBySlot[i];
-                    if (entries == null || entries.Length != actConds.Count)
-                    {
-                        entries = BuildActiveCondEntries(item, actConds);
-                        meta.ActiveCondsBySlot[i] = entries;
-                    }
-
-                    if (ic.IsActiveConditionalComparison == PropertyConditional.LogicalOperatorType.And)
-                    {
-                        bool shouldBeActive = true;
-                        for (int c = 0; c < entries.Length; c++)
-                        {
-                            if (!EvalFastActiveCond(item, ref entries[c]))
-                            {
-                                shouldBeActive = false;
-                                break;
-                            }
-                        }
-                        ic.IsActive = shouldBeActive;
-                    }
-                    else
-                    {
-                        bool shouldBeActive = false;
-                        for (int c = 0; c < entries.Length; c++)
-                        {
-                            if (EvalFastActiveCond(item, ref entries[c]))
-                            {
-                                shouldBeActive = true;
-                                break;
-                            }
-                        }
-                        ic.IsActive = shouldBeActive;
-                    }
-                }
-
-#if CLIENT
-                if (ic.HasSounds)
-                {
-                    ic.PlaySound(ActionType.Always);
-                    ic.UpdateSounds();
-                    if (!ic.WasUsed) { ic.StopSounds(ActionType.OnUse); }
-                    if (!ic.WasSecondaryUsed) { ic.StopSounds(ActionType.OnSecondaryUse); }
-                }
-#endif
-                ic.WasUsed = false;
-                ic.WasSecondaryUsed = false;
-
-                if (ic.IsActive || ic.UpdateWhenInactive)
-                {
-                    if (!ic.UpdateWhenBroken && condVal <= 0.0f)
-                    {
-                        ic.UpdateBroken(deltaTime, cam);
-                    }
-                    else
-                    {
-                        byte kind = (uint)i < (uint)uKinds.Length ? uKinds[i] : (byte)UpdateCompKind.Other;
-                        if (kind == (byte)UpdateCompKind.Other || !TryDispatchComponentByKind(kind, ic, item, meta, deltaTime))
-                        {
-                            ic.Update(deltaTime, cam);
-                        }
-#if CLIENT
-                        if (ic.IsActive)
-                        {
-                            if (ic.IsActiveTimer > 0.02f)
-                            {
-                                ic.PlaySound(ActionType.OnActive);
-                            }
-                            ic.IsActiveTimer += deltaTime;
-                        }
-#endif
-                    }
-                    condVal = itemConditionRef!(item);
-                }
-
-                int newUVer = compListVersionRef!(uComps);
-                if (newUVer != uVer)
-                {
-                    uVer = newUVer;
-                    uCount = uComps.Count;
-                    meta.UpdateCompKinds = BuildUpdateCompKinds(uComps);
-                    meta.UpdateCompListVersion = uVer;
-                    meta.ActiveCondCompCountSnapshot = -1;
-                    uKinds = meta.UpdateCompKinds;
-                    if (!((uint)i < (uint)uCount && ReferenceEquals(uComps[i], ic)))
-                    {
-                        int newIdx = uComps.IndexOf(ic);
-                        i = newIdx >= 0 ? newIdx : i - 1;
-                    }
-                }
-            }
-        }
-
-        if (item.Removed) { return false; }
-
-        bool hasInW = itemHasInWaterSERef!(item);
-        bool hasNotInW = itemHasNotInWaterSERef!(item);
-        bool needsWaterCheck = hasInW || hasNotInW;
-
-        PhysicsBody? body = item.body;
-        if (body != null && body.Enabled)
-        {
-            Vector2 lv = body.LinearVelocity;
-            if (Math.Abs(lv.X) > 0.01f || Math.Abs(lv.Y) > 0.01f || itemTransformDirtyRef!(item))
-            {
-                if (body.CollisionCategories != Category.None)
-                {
-                    item.UpdateTransform();
-                }
-                if (item.CurrentHull == null && Level.Loaded != null && body.SimPosition.Y < ConvertUnits.ToSimUnits(Level.MaxEntityDepth))
-                {
-                    Entity.Spawner?.AddItemToRemoveQueue(item);
-                    return false;
-                }
-            }
-            needsWaterCheck = true;
-            callItemUpdateNetPosition!(item, deltaTime);
-            if (itemInWaterRef!(item))
-            {
-                callItemApplyWaterForces!(item);
-                item.CurrentHull?.ApplyFlowForces(deltaTime, item);
-            }
-        }
-
-        if (needsWaterCheck)
-        {
-            ref bool inWater = ref itemInWaterRef!(item);
-            bool wasInWater = inWater;
-            bool inWaterProof = itemInWaterProofContainerRef!(item);
-            if (inWaterProof)
-            {
-                inWater = false;
-            }
-            else
-            {
-                Hull? ch = item.CurrentHull;
-                inWater = ch == null || (ch.WaterVolume > 0.0f && item.Position.Y < ch.Surface);
-            }
-
-            if (inWater && !wasInWater && item.CurrentHull != null && body != null && body.LinearVelocity.Y < -1.0f)
-            {
-#if CLIENT
-                callItemSplash!(item);
-#endif
-                if (item.GetComponent<Projectile>() is not { IsActive: true })
-                {
-                    body.LinearVelocity *= 0.2f;
-                }
-            }
-
-            if (itemConditionRef!(item) > 0.0f)
-            {
-                if (inWater)
-                {
-                    if (hasInW)
-                    {
-                        ApplyItemStatusEffectsDirect(item, ActionType.InWater, deltaTime, character: item.GetRootInventoryOwner() as Character);
-                    }
-                }
-                else if (hasNotInW)
-                {
-                    ApplyItemStatusEffectsDirect(item, ActionType.NotInWater, deltaTime, character: item.GetRootInventoryOwner() as Character);
-                }
-            }
-
-            if (inWaterProof && !hasNotInW)
-            {
-                needsWaterCheck = false;
-            }
-        }
-
-        if (uComps.Count == 0 &&
-            !needsWaterCheck &&
-            (aiTgt == null || !aiTgt.NeedsUpdate) &&
-            !hasSE[(int)ActionType.Always] &&
-            !hasSE[(int)(itemParentInventoryRef(item) == null ? ActionType.OnNotContained : ActionType.OnContained)] &&
-            (body == null || !body.Enabled))
-        {
-#if CLIENT
-            callItemClearPositionBuffer!(item);
-#endif
-            item.IsActive = false;
-        }
-
         return false;
     }
 
@@ -5806,31 +2695,7 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
     }
 #endif
 
-    private static SignalFactoryDelegate? BuildMakeSignal()
-    {
-        ConstructorInfo? ctor = AccessTools.Constructor(
-            typeof(Signal),
-            new[] { typeof(string), typeof(int), typeof(Character), typeof(Item), typeof(float), typeof(float) });
-        if (ctor == null) { return null; }
-
-        var dm = new DynamicMethod(
-            "BaroTurbo_MakeSignal",
-            typeof(Signal),
-            new[] { typeof(string), typeof(int), typeof(Character), typeof(Item), typeof(float), typeof(float) },
-            typeof(Item),
-            skipVisibility: true);
-        ILGenerator il = dm.GetILGenerator();
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Ldarg_1);
-        il.Emit(OpCodes.Ldarg_2);
-        il.Emit(OpCodes.Ldarg_3);
-        il.Emit(OpCodes.Ldarg_S, (byte)4);
-        il.Emit(OpCodes.Ldarg_S, (byte)5);
-        il.Emit(OpCodes.Newobj, ctor);
-        il.Emit(OpCodes.Ret);
-        return (SignalFactoryDelegate)dm.CreateDelegate(typeof(SignalFactoryDelegate));
-    }
-
+#if CLIENT
     private static Func<TField>? MakeStaticFieldGetter<TField>(Type declaringType, string fieldName)
     {
         FieldInfo? f = AccessTools.Field(declaringType, fieldName);
@@ -5885,6 +2750,7 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         il.Emit(OpCodes.Ret);
         return (Func<TTarget, TField>)dm.CreateDelegate(typeof(Func<TTarget, TField>));
     }
+#endif
 
     private static Action<TTarget, TField>? MakeFieldSetter<TTarget, TField>(Type declaringType, string fieldName)
     {
@@ -5919,25 +2785,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         il.Emit(OpCodes.Stfld, f);
         il.Emit(OpCodes.Ret);
         return (Action<TTarget, TField>)dm.CreateDelegate(typeof(Action<TTarget, TField>));
-    }
-
-    private static Func<ItemComponent, float>? BuildGetCurrentStress(Type ifaceType)
-    {
-        MethodInfo? getter = AccessTools.PropertyGetter(ifaceType, "CurrentStress");
-        if (getter == null) { return null; }
-
-        var dm = new DynamicMethod(
-            "BaroTurbo_GetCurrentStress",
-            typeof(float),
-            new[] { typeof(ItemComponent) },
-            typeof(Repairable),
-            skipVisibility: true);
-        ILGenerator il = dm.GetILGenerator();
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Castclass, ifaceType);
-        il.Emit(OpCodes.Callvirt, getter);
-        il.Emit(OpCodes.Ret);
-        return (Func<ItemComponent, float>)dm.CreateDelegate(typeof(Func<ItemComponent, float>));
     }
 
     private static Func<Item, int>? BuildGetOwnInventoriesCount(FieldInfo ownInvField)
@@ -6030,26 +2877,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         il.Emit(OpCodes.Callvirt, containsMethod);
         il.Emit(OpCodes.Ret);
         return (Func<object, Identifier, bool>)dm.CreateDelegate(typeof(Func<object, Identifier, bool>));
-    }
-
-    private static Func<ItemComponent, int>? BuildDelayGetQueueCount(Type delayT, FieldInfo qField)
-    {
-        MethodInfo? getCount = AccessTools.PropertyGetter(qField.FieldType, "Count");
-        if (getCount == null) { return null; }
-
-        var dm = new DynamicMethod(
-            "BaroTurbo_DelayGetQueueCount",
-            typeof(int),
-            new[] { typeof(ItemComponent) },
-            delayT,
-            skipVisibility: true);
-        ILGenerator il = dm.GetILGenerator();
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Castclass, delayT);
-        il.Emit(OpCodes.Ldfld, qField);
-        il.Emit(OpCodes.Callvirt, getCount);
-        il.Emit(OpCodes.Ret);
-        return (Func<ItemComponent, int>)dm.CreateDelegate(typeof(Func<ItemComponent, int>));
     }
 
     private sealed class MotionSensorFields
@@ -6269,7 +3096,6 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
                 typeof(ItemComponent),
                 typeof(float),
                 typeof(string).MakeByRefType(),
-                typeof(bool).MakeByRefType(),
                 typeof(MotionSensorScanState).MakeByRefType(),
             },
             msType,
@@ -6283,221 +3109,12 @@ internal sealed class ComponentSleepAndMotionSensorOpt : ITurboModule
         ilAll.Emit(OpCodes.Ldloc, locMsAll);
         ilAll.Emit(OpCodes.Ldfld, f.Det);
         ilAll.Emit(OpCodes.Stloc, locDetAll);
-        ilAll.Emit(OpCodes.Ldarg_3);
-        ilAll.Emit(OpCodes.Ldloc, locDetAll);
-        ilAll.Emit(OpCodes.Stind_I1);
         EmitMsLoadSignal(ilAll, f, locMsAll, locDetAll, outSignalArgIdx: 2);
-        EmitMsStepTimerAndPackScan(ilAll, f, locMsAll, scanArgIdx: 4);
+        EmitMsStepTimerAndPackScan(ilAll, f, locMsAll, scanArgIdx: 3);
         msStepAndReadAll = (MsStepAndReadAllDelegate)dmAll.CreateDelegate(typeof(MsStepAndReadAllDelegate));
     }
 
-    private static Action<ItemComponent, Connection>? BuildDelayStepAndSend(Type delayT, FieldInfo qField)
-    {
-        Type qType = qField.FieldType;
-        if (!qType.IsGenericType) { return null; }
-        Type elemType = qType.GetGenericArguments()[0];
-        if (elemType.IsValueType) { return null; }
-        MethodInfo? qGetEnum = AccessTools.Method(qType, "GetEnumerator", Type.EmptyTypes);
-        if (qGetEnum == null) { return null; }
-        Type enumType = qGetEnum.ReturnType;
-        MethodInfo? enumMoveNext = AccessTools.Method(enumType, "MoveNext", Type.EmptyTypes);
-        MethodInfo? enumCurrent = AccessTools.PropertyGetter(enumType, "Current");
-        MethodInfo? enumDispose = AccessTools.Method(enumType, "Dispose", Type.EmptyTypes);
-        MethodInfo? qGetCount = AccessTools.PropertyGetter(qType, "Count");
-        MethodInfo? qPeek = AccessTools.Method(qType, "Peek", Type.EmptyTypes);
-        MethodInfo? qTryDequeue = AccessTools.Method(qType, "TryDequeue", new[] { elemType.MakeByRefType() });
-
-        FieldInfo? fSignal = AccessTools.Field(elemType, "Signal");
-        FieldInfo? fTimer = AccessTools.Field(elemType, "SendTimer");
-        FieldInfo? fDur = AccessTools.Field(elemType, "SendDuration");
-
-        FieldInfo? fSigVal = AccessTools.Field(typeof(Signal), nameof(Signal.value));
-        FieldInfo? fSigSender = AccessTools.Field(typeof(Signal), nameof(Signal.sender));
-        FieldInfo? fSigStrength = AccessTools.Field(typeof(Signal), nameof(Signal.strength));
-        ConstructorInfo? sigCtor = AccessTools.Constructor(
-            typeof(Signal),
-            new[] { typeof(string), typeof(int), typeof(Character), typeof(Item), typeof(float), typeof(float) });
-
-        MethodInfo? icGetItem = AccessTools.PropertyGetter(typeof(ItemComponent), nameof(ItemComponent.Item));
-        MethodInfo? sendDirectM = AccessTools.Method(typeof(ComponentSleepAndMotionSensorOpt), nameof(SendSignalDirect), new[] { typeof(Item), typeof(Signal), typeof(Connection) });
-
-        if (enumMoveNext == null || enumCurrent == null || enumDispose == null ||
-            qGetCount == null || qPeek == null || qTryDequeue == null ||
-            fSignal == null || fSignal.FieldType != typeof(Signal) ||
-            fTimer == null || fTimer.FieldType != typeof(int) ||
-            fDur == null || fDur.FieldType != typeof(int) ||
-            fSigVal == null || fSigSender == null || fSigStrength == null || sigCtor == null ||
-            icGetItem == null || sendDirectM == null)
-        {
-            return null;
-        }
-
-        var dm = new DynamicMethod(
-            "BaroTurbo_DelayStepAndSend",
-            typeof(void),
-            new[] { typeof(ItemComponent), typeof(Connection) },
-            delayT,
-            skipVisibility: true);
-        ILGenerator il = dm.GetILGenerator();
-
-        LocalBuilder locQ = il.DeclareLocal(qType);
-        LocalBuilder locEnum = il.DeclareLocal(enumType);
-        LocalBuilder locElem = il.DeclareLocal(elemType);
-        LocalBuilder locItem = il.DeclareLocal(typeof(Item));
-        LocalBuilder locDummy = il.DeclareLocal(elemType);
-
-        Label lblMultiElem = il.DefineLabel();
-        Label lblDecCheck = il.DefineLabel();
-        Label lblDecBody = il.DefineLabel();
-        Label lblWhileCheck = il.DefineLabel();
-        Label lblWhileBody = il.DefineLabel();
-        Label lblExit = il.DefineLabel();
-
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Castclass, delayT);
-        il.Emit(OpCodes.Ldfld, qField);
-        il.Emit(OpCodes.Stloc, locQ);
-
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Callvirt, icGetItem);
-        il.Emit(OpCodes.Stloc, locItem);
-
-        il.Emit(OpCodes.Ldloc, locQ);
-        il.Emit(OpCodes.Callvirt, qGetCount);
-        il.Emit(OpCodes.Ldc_I4_1);
-        il.Emit(OpCodes.Bne_Un, lblMultiElem);
-
-        il.Emit(OpCodes.Ldloc, locQ);
-        il.Emit(OpCodes.Callvirt, qPeek);
-        il.Emit(OpCodes.Stloc, locElem);
-        il.Emit(OpCodes.Ldloc, locElem);
-        il.Emit(OpCodes.Dup);
-        il.Emit(OpCodes.Ldfld, fTimer);
-        il.Emit(OpCodes.Ldc_I4_1);
-        il.Emit(OpCodes.Sub);
-        il.Emit(OpCodes.Stfld, fTimer);
-        il.Emit(OpCodes.Ldloc, locElem);
-        il.Emit(OpCodes.Ldfld, fTimer);
-        il.Emit(OpCodes.Ldc_I4_0);
-        il.Emit(OpCodes.Bgt, lblExit);
-        il.Emit(OpCodes.Br, lblWhileBody);
-
-        il.MarkLabel(lblMultiElem);
-        il.Emit(OpCodes.Ldloc, locQ);
-        il.Emit(OpCodes.Callvirt, qGetEnum);
-        il.Emit(OpCodes.Stloc, locEnum);
-        il.Emit(OpCodes.Br, lblDecCheck);
-
-        il.MarkLabel(lblDecBody);
-        il.Emit(OpCodes.Ldloca, locEnum);
-        il.Emit(OpCodes.Call, enumCurrent);
-        il.Emit(OpCodes.Dup);
-        il.Emit(OpCodes.Ldfld, fTimer);
-        il.Emit(OpCodes.Ldc_I4_1);
-        il.Emit(OpCodes.Sub);
-        il.Emit(OpCodes.Stfld, fTimer);
-
-        il.MarkLabel(lblDecCheck);
-        il.Emit(OpCodes.Ldloca, locEnum);
-        il.Emit(OpCodes.Call, enumMoveNext);
-        il.Emit(OpCodes.Brtrue, lblDecBody);
-
-        il.Emit(OpCodes.Ldloca, locEnum);
-        il.Emit(OpCodes.Call, enumDispose);
-
-        il.Emit(OpCodes.Br, lblWhileCheck);
-
-        il.MarkLabel(lblWhileBody);
-        il.Emit(OpCodes.Ldloc, locElem);
-        il.Emit(OpCodes.Dup);
-        il.Emit(OpCodes.Ldfld, fDur);
-        il.Emit(OpCodes.Ldc_I4_1);
-        il.Emit(OpCodes.Sub);
-        il.Emit(OpCodes.Stfld, fDur);
-
-        il.Emit(OpCodes.Ldloc, locItem);
-        il.Emit(OpCodes.Ldloc, locElem);
-        il.Emit(OpCodes.Ldflda, fSignal);
-        il.Emit(OpCodes.Ldfld, fSigVal);
-        il.Emit(OpCodes.Ldc_I4_0);
-        il.Emit(OpCodes.Ldloc, locElem);
-        il.Emit(OpCodes.Ldflda, fSignal);
-        il.Emit(OpCodes.Ldfld, fSigSender);
-        il.Emit(OpCodes.Ldloc, locItem);
-        il.Emit(OpCodes.Ldc_R4, 0.0f);
-        il.Emit(OpCodes.Ldloc, locElem);
-        il.Emit(OpCodes.Ldflda, fSignal);
-        il.Emit(OpCodes.Ldfld, fSigStrength);
-        il.Emit(OpCodes.Newobj, sigCtor);
-        il.Emit(OpCodes.Ldarg_1);
-        il.Emit(OpCodes.Call, sendDirectM);
-
-        il.Emit(OpCodes.Ldloc, locElem);
-        il.Emit(OpCodes.Ldfld, fDur);
-        il.Emit(OpCodes.Ldc_I4_0);
-        il.Emit(OpCodes.Bgt, lblExit);
-
-        il.Emit(OpCodes.Ldloc, locQ);
-        il.Emit(OpCodes.Ldloca, locDummy);
-        il.Emit(OpCodes.Callvirt, qTryDequeue);
-        il.Emit(OpCodes.Pop);
-
-        il.MarkLabel(lblWhileCheck);
-        il.Emit(OpCodes.Ldloc, locQ);
-        il.Emit(OpCodes.Callvirt, qGetCount);
-        il.Emit(OpCodes.Ldc_I4_0);
-        il.Emit(OpCodes.Ble, lblExit);
-
-        il.Emit(OpCodes.Ldloc, locQ);
-        il.Emit(OpCodes.Callvirt, qPeek);
-        il.Emit(OpCodes.Stloc, locElem);
-        il.Emit(OpCodes.Ldloc, locElem);
-        il.Emit(OpCodes.Ldfld, fTimer);
-        il.Emit(OpCodes.Ldc_I4_0);
-        il.Emit(OpCodes.Ble, lblWhileBody);
-
-        il.MarkLabel(lblExit);
-        il.Emit(OpCodes.Ret);
-        return (Action<ItemComponent, Connection>)dm.CreateDelegate(typeof(Action<ItemComponent, Connection>));
-    }
-
-    private static Func<ItemComponent, int, bool> BuildBoolOpCallGetOutput(Type boolOpT, MethodInfo mGetOut)
-    {
-        var dm = new DynamicMethod(
-            "BaroTurbo_BoolOpGetOutput",
-            typeof(bool),
-            new[] { typeof(ItemComponent), typeof(int) },
-            boolOpT,
-            skipVisibility: true);
-        ILGenerator il = dm.GetILGenerator();
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Castclass, boolOpT);
-        il.Emit(OpCodes.Ldarg_1);
-        il.Emit(OpCodes.Callvirt, mGetOut);
-        il.Emit(OpCodes.Ret);
-        return (Func<ItemComponent, int, bool>)dm.CreateDelegate(typeof(Func<ItemComponent, int, bool>));
-    }
-
 #if CLIENT
-    private static Action<T>? BuildClearListField<T>(FieldInfo listField, string name)
-    {
-        MethodInfo? clearM = AccessTools.Method(listField.FieldType, "Clear", Type.EmptyTypes);
-        if (clearM == null) { return null; }
-
-        var dm = new DynamicMethod(
-            name,
-            typeof(void),
-            new[] { typeof(T) },
-            typeof(T),
-            skipVisibility: true);
-        ILGenerator il = dm.GetILGenerator();
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Ldfld, listField);
-        il.Emit(OpCodes.Callvirt, clearM);
-        il.Emit(OpCodes.Ret);
-        return (Action<T>)dm.CreateDelegate(typeof(Action<T>));
-    }
-
     private static Func<object, float>? BuildItemSoundGetRange(Type itemSoundType)
     {
         MethodInfo? getter = AccessTools.PropertyGetter(itemSoundType, "Range");

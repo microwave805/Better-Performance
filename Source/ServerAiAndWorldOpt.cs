@@ -5272,6 +5272,41 @@ internal sealed class ServerAiAndWorldOpt : ITurboModule
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool InventoryHasMatchingContainedTag(ItemInventory inv, int? suitableSlot, Identifier containedTag, float conditionPercentage)
+    {
+        Inventory.ItemSlot[] ownSlots = InventorySlots(inv);
+        int cap = Math.Min(inv.Capacity, ownSlots.Length);
+        if (!suitableSlot.HasValue)
+        {
+            for (int s = 0; s < cap; s++)
+            {
+                List<Item> subItems = ItemSlotItems(ownSlots[s]);
+                for (int k = 0; k < subItems.Count; k++)
+                {
+                    Item subItem = subItems[k];
+                    if (subItem != null && subItem.HasTag(containedTag) && subItem.ConditionPercentage > conditionPercentage)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        int slotIdx = suitableSlot.Value;
+        if ((uint)slotIdx >= (uint)cap) { return false; }
+        List<Item> slotItems = ItemSlotItems(ownSlots[slotIdx]);
+        for (int k = 0; k < slotItems.Count; k++)
+        {
+            Item subItem = slotItems[k];
+            if (subItem != null && subItem.HasTag(containedTag) && subItem.ConditionPercentage > conditionPercentage)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool CheckFirstMatchingContainedTag(List<Item> matchingItems, Identifier containedTag, float conditionPercentage)
     {
         for (int i = 0; i < matchingItems.Count; i++)
@@ -5285,38 +5320,16 @@ internal sealed class ServerAiAndWorldOpt : ITurboModule
             ItemContainer? container = item.GetComponent<ItemContainer>();
             if (container == null) { return false; }
             int? suitableSlot = container.FindSuitableSubContainerIndex(containedTag);
-            Inventory.ItemSlot[] ownSlots = InventorySlots(item.OwnInventory);
-            if (!suitableSlot.HasValue)
+            List<ItemComponent> comps = item.Components;
+            for (int c = 0; c < comps.Count; c++)
             {
-                for (int s = 0; s < ownSlots.Length; s++)
+                if (comps[c] is ItemContainer ic && ic.Inventory is { } inv &&
+                    InventoryHasMatchingContainedTag(inv, suitableSlot, containedTag, conditionPercentage))
                 {
-                    List<Item> subItems = ItemSlotItems(ownSlots[s]);
-                    for (int k = 0; k < subItems.Count; k++)
-                    {
-                        Item subItem = subItems[k];
-                        if (subItem != null && subItem.HasTag(containedTag) && subItem.ConditionPercentage > conditionPercentage)
-                        {
-                            return true;
-                        }
-                    }
+                    return true;
                 }
-                return false;
             }
-            else
-            {
-                int slotIdx = suitableSlot.Value;
-                if ((uint)slotIdx >= (uint)ownSlots.Length) { return false; }
-                List<Item> subItems = ItemSlotItems(ownSlots[slotIdx]);
-                for (int k = 0; k < subItems.Count; k++)
-                {
-                    Item subItem = subItems[k];
-                    if (subItem != null && subItem.HasTag(containedTag) && subItem.ConditionPercentage > conditionPercentage)
-                    {
-                        return true;
-                    }
-                }
-                return false;
-            }
+            return false;
         }
         return false;
     }

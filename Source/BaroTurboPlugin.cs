@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -50,7 +51,7 @@ internal readonly struct RuntimeStatusSnapshot
 public sealed class BaroTurboPlugin : IBarotraumaPlugin
 {
     internal const string DisplayName = "Better Performance";
-    internal const string Version = "1.0.2";
+    internal const string Version = "1.1.0";
 
     internal static IDebugConsole? ConsoleService;
     internal static IHarmonyProvider HarmonyProvider = null!;
@@ -565,13 +566,27 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
                     harmony,
                     modules[i].GetType(),
                     expectedHashes,
-                    out string? modMismatch))
+                    out string? modMismatch,
+                    modules[i].GetExtraFingerprintedMethods()))
             {
                 VanillaMethodFingerprintGuard.UnpatchOwnerFromHarmony(harmony, modules[i].GetType());
                 modules[i].OnUnpatched();
                 moduleUnsafeAccessorState[i] = ModuleAccessorState.IlChanged;
                 moduleSkipReasons[i] = modMismatch;
                 LogWarning($"Barotrauma {runningVersion} changed {modMismatch}; auto-skipped {modules[i].Name}.");
+            }
+        }
+    }
+
+    internal static IEnumerable<MethodBase> CollectExtraFingerprintedMethods()
+    {
+        for (int i = 0; i < modules.Length; i++)
+        {
+            IEnumerable<MethodBase>? extra = modules[i].GetExtraFingerprintedMethods();
+            if (extra == null) { continue; }
+            foreach (MethodBase m in extra)
+            {
+                if (m != null) { yield return m; }
             }
         }
     }

@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
-using System.Linq.Expressions;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
@@ -47,9 +46,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_version")]
     private static extern ref int MapEntityListVersion(List<MapEntity> list);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_version")]
-    private static extern ref int ItemPrefabSetVersion(HashSet<ItemPrefab> set);
 
 #if CLIENT
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_version")]
@@ -239,17 +235,8 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "isActive")]
     private static extern ref bool CompIsActiveField(ItemComponent ic);
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "canBeSelected")]
-    private static extern ref bool CompCanBeSelected(ItemComponent ic);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "canBePicked")]
-    private static extern ref bool CompCanBePicked(ItemComponent ic);
-
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "statusEffectLists")]
     private static extern ref Dictionary<ActionType, List<StatusEffect>>? CompStatusEffectLists(ItemComponent ic);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "prevColorSignal")]
-    private static extern ref string? ItemLabelPrevColorSignal(ItemLabel l);
 
     [UnsafeAccessor(UnsafeAccessorKind.Constructor)]
     private static extern Signal MakeSignal(string value, int stepsTaken, Character? sender, Item? source, float power, float strength);
@@ -431,219 +418,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "isRunning")]
     private static extern ref bool PcIsRunning(PowerContainer pc);
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "pumpSpeedLockTimer")]
-    private static extern ref float PumpSpeedLockTimer(Pump p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "isActiveLockTimer")]
-    private static extern ref float PumpIsActiveLockTimer(Pump p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "currFlow")]
-    private static extern ref float PumpCurrFlow(Pump p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "flowPercentage")]
-    private static extern ref float PumpFlowPercentage(Pump p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "disabled")]
-    private static extern ref bool PumpDisabled(Pump p);
-
-#if SERVER
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "networkUpdateTimer")]
-    private static extern ref float PumpNetworkUpdateTimer(Pump p);
-#endif
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "picker")]
-    private static extern ref Character? PickablePicker(Pickable p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "handlePos")]
-    private static extern ref Vector2[] HoldableHandlePos(Holdable h);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "holdPos")]
-    private static extern ref Vector2 HoldableHoldPos(Holdable h);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "holdAngle")]
-    private static extern ref float HoldableHoldAngle(Holdable h);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "equipRotationRad")]
-    private static extern ref float HoldableEquipRotationRad(Holdable h);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "equipRotationTimer")]
-    private static extern ref float HoldableEquipRotationTimer(Holdable h);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "cam")]
-    private static extern ref Camera? TurretCam(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "reload")]
-    private static extern ref float TurretReload(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "prevBaseRotation")]
-    private static extern ref float TurretPrevBaseRot(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "prevScale")]
-    private static extern ref float TurretPrevScale(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "resetUserTimer")]
-    private static extern ref float TurretResetUserTimer(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "resetActiveUserTimer")]
-    private static extern ref float TurretResetActiveUserTimer(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "hasBeenActivelyUsed")]
-    private static extern ref bool TurretHasBeenActivelyUsed(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "receivedPositionSignal")]
-    private static extern ref bool TurretRecvPos(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "receivedPositionSignalPrevFrame")]
-    private static extern ref bool TurretRecvPosPrev(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "activeProjectiles")]
-    private static extern ref List<Projectile> TurretActiveProjectiles(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "currentChargeTime")]
-    private static extern ref float TurretCurrentChargeTime(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "tryingToCharge")]
-    private static extern ref bool TurretTryingToCharge(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "minRotation")]
-    private static extern ref float TurretMinRotation(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "maxRotation")]
-    private static extern ref float TurretMaxRotation(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "targetRotation")]
-    private static extern ref float TurretTargetRotation(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "angularVelocity")]
-    private static extern ref float TurretAngularVelocity(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "aiFindTargetTimer")]
-    private static extern ref float TurretAiFindTargetTimer(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "lightComponents")]
-    private static extern ref List<LightComponent>? TurretLightComponents(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "UpdateTransformedBarrelPos")]
-    private static extern void CallTurretUpdateTransformedBarrelPos(Turret t);
-
-#if CLIENT
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "recoilTimer")]
-    private static extern ref float TurretRecoilTimer(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "moveSoundChannel")]
-    private static extern ref SoundChannel? TurretMoveSoundChannel(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "chargeSoundChannel")]
-    private static extern ref SoundChannel? TurretChargeSoundChannel(Turret t);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "parseSpecialTextTagOnStart")]
-    private static extern ref bool ItemLabelParseSpecial(ItemLabel l);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "scrollable")]
-    private static extern ref bool ItemLabelScrollable(ItemLabel l);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "scrollingText")]
-    private static extern ref string? ItemLabelScrollingText(ItemLabel l);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "needsScrolling")]
-    private static extern ref bool ItemLabelNeedsScrolling(ItemLabel l);
-#endif
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "cam")]
-    private static extern ref Camera? ControllerCam(Controller c);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "output")]
-    private static extern ref string ControllerOutput(Controller c);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "falseOutput")]
-    private static extern ref string ControllerFalseOutput(Controller c);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "forceSelectNextFrame")]
-    private static extern ref bool ControllerForceSelectNextFrame(Controller c);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "userCanInteractCheckTimer")]
-    private static extern ref float ControllerUserCanInteractCheckTimer(Controller c);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<UserInCorrectPosition>k__BackingField")]
-    private static extern ref bool ControllerUserInCorrectPos(Controller c);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "spawnItemOnSelectedPrefab")]
-    private static extern ref ItemPrefab? ControllerSpawnItemPrefab(Controller c);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "limbPositions")]
-    private static extern ref List<LimbPos> ControllerLimbPositions(Controller c);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "dir")]
-    private static extern ref Direction ControllerDir(Controller c);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "userPos")]
-    private static extern ref Vector2 ControllerUserPos(Controller c);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "plantLightRecalculationTimer")]
-    private static extern ref float PlanterLightRecalcTimer(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "container")]
-    private static extern ref ItemContainer? PlanterContainer(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "poweredComponent")]
-    private static extern ref Powered? PlanterPowered(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "hasConnectionPanel")]
-    private static extern ref bool PlanterHasConnectionPanel(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "prevSentWaterPercent")]
-    private static extern ref int PlanterPrevWater(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "waterPercentSignal")]
-    private static extern ref string? PlanterWaterSig(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "prevSentFertilizerPercent")]
-    private static extern ref int PlanterPrevFert(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "fertilizerPercentSignal")]
-    private static extern ref string? PlanterFertSig(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "prevSentSalinityFixed")]
-    private static extern ref int PlanterPrevSalinity(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "salinitySignal")]
-    private static extern ref string? PlanterSalinitySig(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "prevSentLight")]
-    private static extern ref int PlanterPrevLight(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "lightSignal")]
-    private static extern ref string? PlanterLightSig(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "prevSentHealthPercent")]
-    private static extern ref int PlanterPrevHealth(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "healthPercentSignal")]
-    private static extern ref string? PlanterHealthSig(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "growthTickTimer")]
-    private static extern ref float PlanterGrowthTickTimer(Planter p);
-
-#if SERVER
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "serverUpdateTimer")]
-    private static extern ref float PlanterServerUpdateTimer(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "lastSentWater")]
-    private static extern ref float PlanterLastSentWater(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "lastSentFertilizer")]
-    private static extern ref float PlanterLastSentFert(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "lastSentSalinity")]
-    private static extern ref float PlanterLastSentSalinity(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "lastSentTargetWaterLevel")]
-    private static extern ref float PlanterLastSentTargetWater(Planter p);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "ServerUpdateNow")]
-    private static extern void CallPlanterServerUpdateNow(Planter p);
-#endif
-
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "temperature")]
     private static extern ref float ReactorTemperature(Reactor r);
 
@@ -740,19 +514,12 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         WaterDetector = 9,
         Delay = 10,
         BoolOp = 11,
-        Pump = 12,
-        Memory = 13,
-        PoweredExact = 14,
-        ItemContainer = 15,
-        Wearable = 16,
-        Equals = 17,
-        Greater = 18,
-        MeleeWeapon = 19,
-        Turret = 20,
-        Controller = 21,
-        ItemLabel = 22,
-        Planter = 23,
-        ButtonTerminal = 24,
+        Memory = 12,
+        PoweredExact = 13,
+        ItemContainer = 14,
+        Wearable = 15,
+        Equals = 16,
+        Greater = 17,
     }
 
     private static readonly string[] CompKindNames =
@@ -769,19 +536,12 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         "WaterDetector",
         "DelayComponent",
         "BoolOp",
-        "Pump",
         "MemoryComponent",
         "Powered",
         "ItemContainer",
         "Wearable",
         "EqualsComponent",
         "GreaterComponent",
-        "MeleeWeapon",
-        "Turret",
-        "Controller",
-        "ItemLabel",
-        "Planter",
-        "ButtonTerminal",
     };
 
     private const byte ItemFlagHasAlwaysSE = 1 << 0;
@@ -809,14 +569,8 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         Door = 1,
         Light = 2,
         BoolOp = 3,
-        Not = 4,
-        Delay = 5,
-        Pump = 6,
-        PowerTransferExact = 7,
-        SignalCheck = 8,
-        Equals = 9,
-        Greater = 10,
-        ItemLabel = 11,
+        Delay = 4,
+        PowerTransferExact = 5,
     }
 
     private struct UpdateSlot
@@ -887,40 +641,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         }
     }
 
-    private sealed class PlanterCache
-    {
-        public Holdable? Holdable;
-        public int HoldableCompVer = int.MinValue;
-        public readonly Connection? WaterPctConn;
-        public readonly Connection? FertilizerPctConn;
-        public readonly Connection? SalinityConn;
-        public readonly Connection? LightConn;
-        public readonly Connection? HealthPctConn;
-        public Item?[] LastSlotItems = Array.Empty<Item?>();
-        public bool SlotsScannedOnce;
-
-        public PlanterCache(Dictionary<string, Connection>? conns)
-        {
-            if (conns != null)
-            {
-                conns.TryGetValue("water_%", out WaterPctConn);
-                conns.TryGetValue("fertilizer_%", out FertilizerPctConn);
-                conns.TryGetValue("salinity", out SalinityConn);
-                conns.TryGetValue("light", out LightConn);
-                conns.TryGetValue("health_%", out HealthPctConn);
-            }
-        }
-    }
-
-    private sealed class ButtonTerminalCache
-    {
-        public ItemContainer? CachedContainer;
-        public int ContainerVer = int.MinValue;
-        public int SlotVer = int.MinValue;
-        public int PrefabSetVer = int.MinValue;
-        public bool CachedActivated;
-    }
-
     private sealed class ItemUltraMeta : ItemOwned
     {
         public readonly byte ItemFlags;
@@ -928,7 +648,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         public readonly Connection? StateOutConn;
         public readonly Connection? ConditionOutConn;
         public readonly Connection? SignalOutConn;
-        public readonly Connection? TriggerOutConn;
         public readonly Connection? PowerValOutConn;
         public readonly Connection? LoadValOutConn;
         public readonly Connection? WaterPctConn;
@@ -939,16 +658,12 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         public readonly Connection? ContainedCondConn;
         public readonly Connection? ContainedCondPctConn;
         public readonly Connection? ContainedItemsConn;
-        public readonly Connection? PositionOutConn;
 
         public UpdateSlot[] UpdateSlots = Array.Empty<UpdateSlot>();
         public int UpdateCompListVersion = int.MinValue;
 
         public RecvSlot[] SignalReceivers = Array.Empty<RecvSlot>();
         public int AllCompListVersion = int.MinValue;
-
-        public Powered? CachedControllerPowered;
-        public int ControllerPoweredCompVer = int.MinValue;
 
         public int PtCleanEpoch = -1;
 
@@ -966,19 +681,14 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         public string? PrevPcChargePctStr;
         public int PrevPcChargeRate = int.MinValue;
         public string? PrevPcChargeRateStr;
-        public int PrevTurretDeg = int.MinValue;
-        public string? PrevTurretDegStr;
         public ReactorCache? Reactor;
         public SteeringCache? Steering;
-        public PlanterCache? Planter;
 
         public ItemComponent[] StressComponents = Array.Empty<ItemComponent>();
         public int StressCompCountSnapshot = -1;
 
         public Vent[] IntakeVents = Array.Empty<Vent>();
         public int LinkedListVersion = int.MinValue;
-
-        public ButtonTerminalCache? BtCache;
 
 #if CLIENT
         public Connection? FastWireConn0;
@@ -1033,7 +743,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
                 conns.TryGetValue("state_out", out StateOutConn);
                 conns.TryGetValue("condition_out", out ConditionOutConn);
                 conns.TryGetValue("signal_out", out SignalOutConn);
-                conns.TryGetValue("trigger_out", out TriggerOutConn);
                 conns.TryGetValue("power_value_out", out PowerValOutConn);
                 conns.TryGetValue("load_value_out", out LoadValOutConn);
                 conns.TryGetValue("water_%", out WaterPctConn);
@@ -1044,7 +753,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
                 conns.TryGetValue("contained_conditions", out ContainedCondConn);
                 conns.TryGetValue("contained_conditions_percentage", out ContainedCondPctConn);
                 conns.TryGetValue("contained_items", out ContainedItemsConn);
-                conns.TryGetValue("position_out", out PositionOutConn);
             }
         }
     }
@@ -1071,25 +779,10 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
 
     private delegate void WdStepDelegate(ItemComponent wd, bool itemInWater, Hull? hull, int waterPct, float itemBottomY, float deltaTime, out string? signalOut, out string? pctSig, bool computePctSig);
     private delegate bool DelayRecvSteadyDelegate(ItemComponent delay, Signal signal, string connName);
-    private delegate bool BoolOpUpdateDelegate(ItemComponent bo, float deltaTime, out string? signalOut, out Character? sender, out bool canSleep);
+    private delegate bool BoolOpUpdateDelegate(ItemComponent bo, float deltaTime, out string? signalOut, out Character? sender);
     private delegate bool BoolOpRecvDelegate(ItemComponent bo, Signal signal, string connName);
-    private delegate void NotRecvDelegate(ItemComponent notComp, string? sigVal, out string invertedVal);
-    private delegate bool SigCheckRecvDelegate(ItemComponent sc, string? sigVal, string connName, out string? signalOut);
-    private delegate bool EqualsStepDelegate(ItemComponent comp, float deltaTime, out string? signalOut, out Character? sender, out bool canSleep);
-    private delegate bool GreaterStepDelegate(ItemComponent comp, float deltaTime, out string? signalOut, out bool canSleep);
-    internal enum RecvFastResult : byte
-    {
-        Fallback = 0,
-        Handled = 1,
-        HandledWake = 2,
-    }
-
-    private delegate RecvFastResult EqualsRecvDelegate(ItemComponent comp, Signal signal, string connName);
-    private delegate RecvFastResult GreaterRecvDelegate(ItemComponent comp, string? sigVal, string connName);
-    private delegate int MeleePreCheckDelegate(Holdable mw, float deltaTime, bool bodyEnabled, bool isHeld, bool isAimKeyDown);
-
-    private static readonly Identifier IdOperatingTable = "operatingtable".ToIdentifier();
-    private static readonly Func<Limb, bool> IsLowerBodyPredicate = static l => l.IsLowerBody;
+    private delegate bool EqualsStepDelegate(ItemComponent comp, float deltaTime, out string? signalOut, out Character? sender);
+    private delegate bool GreaterStepDelegate(ItemComponent comp, float deltaTime, out string? signalOut);
 
     private static Func<Item, int>? getOwnInventoriesCount;
     private static Func<Item, int, ItemInventory>? getOwnInventoryAt;
@@ -1109,27 +802,12 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
     private static Type? boolOpType;
     private static BoolOpUpdateDelegate? boolOpUpdateFast;
     private static BoolOpRecvDelegate? boolOpRecvFast;
-    private static Type? notCompType;
-    private static NotRecvDelegate? notRecvFast;
     private static Type? memoryCompType;
     private static Func<ItemComponent, string?>? memoryGetValue;
-    private static Type? sigCheckCompType;
-    private static SigCheckRecvDelegate? sigCheckRecvFast;
     private static Type? equalsCompType;
     private static EqualsStepDelegate? equalsStepFast;
-    private static EqualsRecvDelegate? equalsRecvFast;
     private static Type? greaterCompType;
     private static GreaterStepDelegate? greaterStepFast;
-    private static GreaterRecvDelegate? greaterRecvFast;
-    private static Action<ItemComponent>? greaterClearRecvCache;
-    private static Type? buttonTerminalType;
-    private static Func<ItemComponent, ItemContainer?>? btGetContainer;
-    private static Func<ItemComponent, HashSet<ItemPrefab>?>? btGetActivatingPrefabs;
-    private static Func<ItemContainer, int>? getContainerContainedVersion;
-    private static Type? meleeWeaponType;
-    private static MeleePreCheckDelegate? meleePreCheckFast;
-    private static Func<Turret, int>? turretGetChargingState;
-    private static Action<Turret, int>? turretSetChargingState;
     private static FieldInfo? steerSonarField;
     private static PropertyInfo? sonarUseTransducersProp;
     private static PropertyInfo? sonarCenterOnTransducersProp;
@@ -1187,6 +865,7 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
     private static WireColorCacheSlot[]? wireColorCache;
     private static CultureInfo? cachedWireSignalCulture;
     private static Func<Hull, int>? getHullRemoteDecalsCount;
+    private static Func<ItemContainer, int>? getContainerContainedVersion;
     private static Func<ItemComponent, int>? icGetLoopingSoundType;
     private static MethodInfo? trackedIcPlaySound;
     private static MethodInfo? trackedIcUpdateSounds;
@@ -1212,12 +891,11 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
     private static Action<NetworkMember, Hull, int>? callHullCreateBgSectionEvent;
     private static bool canInlineServerHullProj;
 #endif
-    private static readonly MethodInfo?[] trackedCompUpdateMethods = new MethodInfo?[25];
-    private static readonly MethodInfo?[] trackedCompRecvMethods = new MethodInfo?[12];
+    private static readonly MethodInfo?[] trackedCompUpdateMethods = new MethodInfo?[18];
+    private static readonly MethodInfo?[] trackedCompRecvMethods = new MethodInfo?[6];
 #if CLIENT
     private static bool hasRadioSelfOnLight;
 #endif
-    private static bool hasNeurotraumaOnController;
 
     private static bool reactorUpdateTranspilerApplied;
     private static bool reactorBrokenTranspilerApplied;
@@ -1249,6 +927,19 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
 
     public string Name => "MapEntitySparseLoopOpt";
     public int PatchedCount => patchedCount;
+
+    public IEnumerable<MethodBase> GetExtraFingerprintedMethods()
+    {
+        if (trackedItemUpdate != null) { yield return trackedItemUpdate; }
+        if (trackedConnSend != null) { yield return trackedConnSend; }
+        for (int k = (int)CompKind.Light; k <= (int)CompKind.BoolOp; k++)
+        {
+            if (trackedCompUpdateMethods[k] is { } m)
+            {
+                yield return m;
+            }
+        }
+    }
 
     private static bool HasExternalTranspilers(MethodBase? method)
     {
@@ -1306,7 +997,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
 #if CLIENT
         hasRadioSelfOnLight = PatchSafety.HasOwnerPatch(trackedCompUpdateMethods[(int)CompKind.Light], PatchSafety.RadioSelfOwner);
 #endif
-        hasNeurotraumaOnController = PatchSafety.HasOwnerPatch(trackedCompUpdateMethods[(int)CompKind.Controller], PatchSafety.NeurotraumaOwner);
 
         uint uMask = 0;
         for (int k = 1; k < trackedCompUpdateMethods.Length; k++)
@@ -1316,7 +1006,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
 #if CLIENT
             if (k == (int)CompKind.Light) { allow |= PatchAllow.RadioSelfLight; }
 #endif
-            if (k == (int)CompKind.Controller) { allow |= PatchAllow.NeurotraumaController; }
             if (m != null && PatchSafety.HasOnlyKnownPatches(m, allow))
             {
                 uMask |= 1u << k;
@@ -1349,7 +1038,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         cachedGridDictCount = -1;
         poweredKindByType.Clear();
         hasCustomGridResolvedByType.Clear();
-        ClearSleptSignalComponents();
 #if CLIENT
         InitSpriteStatesCaches();
         wireColorCache = new WireColorCacheSlot[256];
@@ -1414,59 +1102,24 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
                 boolOpRecvFast = BuildBoolOpRecvFast(boolOpType);
             }
 
-            notCompType = AccessTools.TypeByName("Barotrauma.Items.Components.NotComponent");
-            if (notCompType != null)
-            {
-                notRecvFast = BuildNotRecvFast(notCompType);
-            }
-
             memoryCompType = AccessTools.TypeByName("Barotrauma.Items.Components.MemoryComponent");
             if (memoryCompType != null)
             {
                 memoryGetValue = MakeFieldGetter<ItemComponent, string?>(memoryCompType, "value");
             }
 
-            sigCheckCompType = AccessTools.TypeByName("Barotrauma.Items.Components.SignalCheckComponent");
-            if (sigCheckCompType != null)
-            {
-                sigCheckRecvFast = BuildSigCheckRecvFast(sigCheckCompType);
-            }
-
             equalsCompType = AccessTools.TypeByName("Barotrauma.Items.Components.EqualsComponent");
             if (equalsCompType != null)
             {
                 equalsStepFast = BuildEqualsStepFast(equalsCompType);
-                equalsRecvFast = BuildEqualsRecvFast(equalsCompType);
             }
 
             greaterCompType = AccessTools.TypeByName("Barotrauma.Items.Components.GreaterComponent");
             if (greaterCompType != null && equalsCompType != null)
             {
                 greaterStepFast = BuildGreaterStepFast(greaterCompType, equalsCompType);
-                greaterRecvFast = BuildGreaterRecvFast(greaterCompType, equalsCompType);
-                greaterClearRecvCache = BuildGreaterClearRecvCache(equalsCompType);
             }
 
-            meleeWeaponType = AccessTools.TypeByName("Barotrauma.Items.Components.MeleeWeapon");
-            if (meleeWeaponType != null)
-            {
-                meleePreCheckFast = BuildMeleePreCheckFast(meleeWeaponType);
-            }
-
-            buttonTerminalType = AccessTools.TypeByName("Barotrauma.Items.Components.ButtonTerminal");
-            if (buttonTerminalType != null)
-            {
-                btGetContainer = BuildCompFieldGetter<ItemContainer?>(buttonTerminalType, "<Container>k__BackingField");
-                btGetActivatingPrefabs = BuildCompFieldGetter<HashSet<ItemPrefab>?>(buttonTerminalType, "<ActivatingItemPrefabs>k__BackingField");
-            }
-
-            FieldInfo? containedItemsField = AccessTools.Field(typeof(ItemContainer), "containedItems");
-            if (containedItemsField != null)
-            {
-                getContainerContainedVersion = BuildGetContainerContainedVersion(containedItemsField);
-            }
-
-            BindTurretChargingStateAccessors();
             BindSteerTransducerAccessors();
 
 #if CLIENT
@@ -1480,6 +1133,11 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
             if (remoteDecalsField != null)
             {
                 getHullRemoteDecalsCount = BuildGetListCount<Hull>(remoteDecalsField, "BaroTurbo_Sparse_GetHullRemoteDecalsCount");
+            }
+            FieldInfo? containedItemsField = AccessTools.Field(typeof(ItemContainer), "containedItems");
+            if (containedItemsField != null)
+            {
+                getContainerContainedVersion = BuildGetContainerContainedVersion(containedItemsField);
             }
             icGetLoopingSoundType = BuildGetLoopingSoundActionType();
             trackedIcPlaySound = AccessTools.Method(typeof(ItemComponent), nameof(ItemComponent.PlaySound), new[] { typeof(ActionType), typeof(Character) });
@@ -1534,33 +1192,18 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
             trackedCompUpdateMethods[(int)CompKind.WaterDetector] = waterDetectorType != null ? AccessTools.Method(waterDetectorType, nameof(ItemComponent.Update), updSig) : null;
             trackedCompUpdateMethods[(int)CompKind.Delay] = delayType != null ? AccessTools.Method(delayType, nameof(ItemComponent.Update), updSig) : null;
             trackedCompUpdateMethods[(int)CompKind.BoolOp] = boolOpType != null ? AccessTools.Method(boolOpType, nameof(ItemComponent.Update), updSig) : null;
-            trackedCompUpdateMethods[(int)CompKind.Pump] = AccessTools.Method(typeof(Pump), nameof(Pump.Update), updSig);
             trackedCompUpdateMethods[(int)CompKind.Memory] = memoryCompType != null ? AccessTools.Method(memoryCompType, nameof(ItemComponent.Update), updSig) : null;
             trackedCompUpdateMethods[(int)CompKind.PoweredExact] = AccessTools.Method(typeof(Powered), nameof(Powered.Update), updSig);
             trackedCompUpdateMethods[(int)CompKind.ItemContainer] = AccessTools.Method(typeof(ItemContainer), nameof(ItemContainer.Update), updSig);
             trackedCompUpdateMethods[(int)CompKind.Wearable] = AccessTools.Method(typeof(Wearable), nameof(Wearable.Update), updSig);
             trackedCompUpdateMethods[(int)CompKind.Equals] = equalsCompType != null ? AccessTools.Method(equalsCompType, nameof(ItemComponent.Update), updSig) : null;
             trackedCompUpdateMethods[(int)CompKind.Greater] = greaterCompType != null ? AccessTools.Method(greaterCompType, nameof(ItemComponent.Update), updSig) : null;
-            trackedCompUpdateMethods[(int)CompKind.MeleeWeapon] = meleeWeaponType != null ? AccessTools.Method(meleeWeaponType, nameof(ItemComponent.Update), updSig) : null;
-            trackedCompUpdateMethods[(int)CompKind.Turret] = AccessTools.Method(typeof(Turret), nameof(Turret.Update), updSig);
-            trackedCompUpdateMethods[(int)CompKind.Controller] = AccessTools.Method(typeof(Controller), nameof(Controller.Update), updSig);
-            trackedCompUpdateMethods[(int)CompKind.ItemLabel] = AccessTools.Method(typeof(ItemLabel), nameof(ItemLabel.Update), updSig);
-            trackedCompUpdateMethods[(int)CompKind.Planter] = AccessTools.Method(typeof(Planter), nameof(Planter.Update), updSig);
-            trackedCompUpdateMethods[(int)CompKind.ButtonTerminal] = buttonTerminalType != null ? AccessTools.Method(buttonTerminalType, nameof(ItemComponent.Update), updSig) : null;
-
-            PatchSignalSleepHooks(harmony, recvSig, ref count);
 
             trackedCompRecvMethods[(int)RecvKind.Door] = AccessTools.Method(typeof(Door), nameof(Door.ReceiveSignal), recvSig);
             trackedCompRecvMethods[(int)RecvKind.Light] = AccessTools.Method(typeof(LightComponent), nameof(LightComponent.ReceiveSignal), recvSig);
             trackedCompRecvMethods[(int)RecvKind.BoolOp] = boolOpType != null ? AccessTools.Method(boolOpType, nameof(ItemComponent.ReceiveSignal), recvSig) : null;
-            trackedCompRecvMethods[(int)RecvKind.Not] = notCompType != null ? AccessTools.Method(notCompType, nameof(ItemComponent.ReceiveSignal), recvSig) : null;
             trackedCompRecvMethods[(int)RecvKind.Delay] = delayType != null ? AccessTools.Method(delayType, nameof(ItemComponent.ReceiveSignal), recvSig) : null;
-            trackedCompRecvMethods[(int)RecvKind.Pump] = AccessTools.Method(typeof(Pump), nameof(Pump.ReceiveSignal), recvSig);
             trackedCompRecvMethods[(int)RecvKind.PowerTransferExact] = AccessTools.Method(typeof(PowerTransfer), nameof(PowerTransfer.ReceiveSignal), recvSig);
-            trackedCompRecvMethods[(int)RecvKind.SignalCheck] = sigCheckCompType != null ? AccessTools.Method(sigCheckCompType, nameof(ItemComponent.ReceiveSignal), recvSig) : null;
-            trackedCompRecvMethods[(int)RecvKind.Equals] = equalsCompType != null ? AccessTools.Method(equalsCompType, nameof(ItemComponent.ReceiveSignal), recvSig) : null;
-            trackedCompRecvMethods[(int)RecvKind.Greater] = greaterCompType != null ? AccessTools.Method(greaterCompType, nameof(ItemComponent.ReceiveSignal), recvSig) : null;
-            trackedCompRecvMethods[(int)RecvKind.ItemLabel] = AccessTools.Method(typeof(ItemLabel), nameof(ItemLabel.ReceiveSignal), recvSig);
 
             if (trackedMapUpdateAll != null && mapGapUpdateList != null)
             {
@@ -1687,29 +1330,12 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         boolOpType = null;
         boolOpUpdateFast = null;
         boolOpRecvFast = null;
-        notCompType = null;
-        notRecvFast = null;
         memoryCompType = null;
         memoryGetValue = null;
-        sigCheckCompType = null;
-        sigCheckRecvFast = null;
-        RestoreAndClearSleptSignalComponents();
         equalsCompType = null;
         equalsStepFast = null;
-        equalsRecvFast = null;
         greaterCompType = null;
         greaterStepFast = null;
-        greaterRecvFast = null;
-        greaterClearRecvCache = null;
-        buttonTerminalType = null;
-        btGetContainer = null;
-        btGetActivatingPrefabs = null;
-        getContainerContainedVersion = null;
-        hasNeurotraumaOnController = false;
-        meleeWeaponType = null;
-        meleePreCheckFast = null;
-        turretGetChargingState = null;
-        turretSetChargingState = null;
         steerSonarField = null;
         sonarUseTransducersProp = null;
         sonarCenterOnTransducersProp = null;
@@ -1731,6 +1357,7 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         hasSpwOnIcStopSounds = false;
         icGetLoopingSoundType = null;
         getHullRemoteDecalsCount = null;
+        getContainerContainedVersion = null;
         if (wireColorCache != null) { Array.Clear(wireColorCache, 0, wireColorCache.Length); wireColorCache = null; }
         cachedWireSignalCulture = null;
         tutorialModeType = null;
@@ -1779,7 +1406,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         cachedGridDictCount = -1;
         poweredKindByType.Clear();
         hasCustomGridResolvedByType.Clear();
-        ClearSleptSignalComponents();
 #if CLIENT
         ResetSpriteStatesOnRoundBoundary();
         if (wireColorCache != null) { Array.Clear(wireColorCache, 0, wireColorCache.Length); }
@@ -1887,10 +1513,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         }
 
         if (prof) { PerfProfiler.AdvanceSparsePhase(PerfProfiler.SparsePhase.PendingCond, ref pT0, ref pA0); }
-
-#if CLIENT
-        WakeSelectedSleptBoolOps();
-#endif
 
         Item? lastUpdatedItem = null;
         try
@@ -3163,14 +2785,8 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
             RecvKind kind = RecvKind.Generic;
             if (t == typeof(Door)) { kind = RecvKind.Door; }
             else if (t == typeof(LightComponent)) { kind = RecvKind.Light; }
-            else if (t == typeof(Pump)) { kind = RecvKind.Pump; }
             else if (t == typeof(PowerTransfer)) { kind = RecvKind.PowerTransferExact; }
             else if (ReferenceEquals(t, delayType) && delayRecvSteady != null) { kind = RecvKind.Delay; }
-            else if (ReferenceEquals(t, notCompType) && notRecvFast != null) { kind = RecvKind.Not; }
-            else if (ReferenceEquals(t, sigCheckCompType) && sigCheckRecvFast != null) { kind = RecvKind.SignalCheck; }
-            else if (ReferenceEquals(t, equalsCompType) && equalsRecvFast != null) { kind = RecvKind.Equals; }
-            else if (ReferenceEquals(t, greaterCompType) && greaterRecvFast != null) { kind = RecvKind.Greater; }
-            else if (t == typeof(ItemLabel)) { kind = RecvKind.ItemLabel; }
             else if (boolOpType != null && boolOpType.IsAssignableFrom(t) &&
                      boolOpRecvFast != null &&
                      t.GetMethod(nameof(ItemComponent.ReceiveSignal), BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly) == null)
@@ -3268,51 +2884,9 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
                     }
                     else
                     {
-                        if (CompIsActiveField(ic))
-                        {
-                            NotifyBoolOpWoke(targetItem, ic);
-                        }
                         FastRecvSkips++;
                     }
                     break;
-                }
-                case RecvKind.Not:
-                {
-                    if (connName != "signal_in") { FastRecvSkips++; continue; }
-                    notRecvFast!(ic, sigVal, out string invVal);
-                    Signal outSig = signal;
-                    outSig.value = invVal;
-                    outSig.power = 0.0f;
-                    Connection? notOut = targetMeta.SignalOutConn;
-                    if (notOut != null)
-                    {
-                        if (outSig.stepsTaken < 5)
-                        {
-                            if (IsConnectionWired(notOut))
-                            {
-                                SendSignalDirectFast(targetItem, outSig, notOut);
-                            }
-                            else
-                            {
-                                if (targetItem.LastSentSignalRecipients.Count > 0)
-                                {
-                                    targetItem.LastSentSignalRecipients.Clear();
-                                }
-                                ref Signal lastSent = ref ConnLastSent(notOut);
-                                if (ShouldUpdateUnwiredSignal(targetItem) || !string.Equals(lastSent.value, outSig.value, StringComparison.Ordinal))
-                                {
-                                    lastSent = outSig;
-                                }
-                            }
-                        }
-                        else
-                        {
-                            outSig.source ??= targetItem;
-                            targetItem.SendSignal(outSig, notOut);
-                        }
-                    }
-                    FastRecvSkips++;
-                    continue;
                 }
                 case RecvKind.Delay:
                 {
@@ -3326,28 +2900,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
                     }
                     break;
                 }
-                case RecvKind.Pump:
-                {
-                    Pump pump = (Pump)ic;
-                    if (pump.Hijacked) { FastRecvSkips++; continue; }
-                    if (connName == "set_active")
-                    {
-                        bool want = sigVal != "0";
-                        if (CompIsActiveField(pump) != want)
-                        {
-                            pump.IsActive = want;
-                        }
-                        else if (!want && PoweredCurrPowerConsumption(pump) != 0.0f)
-                        {
-                            PoweredCurrPowerConsumption(pump) = 0.0f;
-                        }
-                        PumpIsActiveLockTimer(pump) = 0.1f;
-                        FastRecvSkips++;
-                        continue;
-                    }
-                    pump.ReceiveSignal(signal, conn);
-                    break;
-                }
                 case RecvKind.PowerTransferExact:
                 {
                     // PowerTransfer.ReceiveSignal only forwards connections starting with "signal" (signal_0..3)
@@ -3358,82 +2910,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
                         continue;
                     }
                     ic.ReceiveSignal(signal, conn);
-                    break;
-                }
-                case RecvKind.SignalCheck:
-                {
-                    if (sigCheckRecvFast!(ic, sigVal, connName, out string? scOut))
-                    {
-                        if (!string.IsNullOrEmpty(scOut))
-                        {
-                            Connection? scConn = targetMeta.SignalOutConn;
-                            if (scConn != null)
-                            {
-                                Signal outSig = signal;
-                                outSig.value = scOut;
-                                if (IsConnectionWired(scConn))
-                                {
-                                    SendSignalDirectFast(targetItem, outSig, scConn);
-                                }
-                                else
-                                {
-                                    if (targetItem.LastSentSignalRecipients.Count > 0) { targetItem.LastSentSignalRecipients.Clear(); }
-                                    outSig.source ??= targetItem;
-                                    ConnLastSent(scConn) = outSig;
-                                }
-                            }
-                        }
-                        FastRecvSkips++;
-                        continue;
-                    }
-                    ic.ReceiveSignal(signal, conn);
-                    break;
-                }
-                case RecvKind.Equals:
-                case RecvKind.Greater:
-                {
-                    RecvFastResult res = kind == RecvKind.Equals
-                        ? equalsRecvFast!(ic, signal, connName)
-                        : greaterRecvFast!(ic, sigVal, connName);
-                    if (res != RecvFastResult.Fallback)
-                    {
-                        if (res == RecvFastResult.HandledWake && !CompIsActiveField(ic))
-                        {
-                            ic.IsActive = true;
-                            NotifyEqualsWoke(ic);
-                        }
-                        FastRecvSkips++;
-                        continue;
-                    }
-                    ic.ReceiveSignal(signal, conn);
-                    break;
-                }
-                case RecvKind.ItemLabel:
-                {
-                    ItemLabel label = (ItemLabel)ic;
-                    if (connName == "set_text")
-                    {
-                        if (string.Equals(sigVal, label.Text, StringComparison.Ordinal))
-                        {
-                            FastRecvSkips++;
-                            continue;
-                        }
-                        label.ReceiveSignal(signal, conn);
-                    }
-                    else if (connName == "set_text_color")
-                    {
-                        if (string.Equals(sigVal, ItemLabelPrevColorSignal(label), StringComparison.Ordinal))
-                        {
-                            FastRecvSkips++;
-                            continue;
-                        }
-                        label.ReceiveSignal(signal, conn);
-                    }
-                    else
-                    {
-                        FastRecvSkips++;
-                        continue;
-                    }
                     break;
                 }
                 default:
@@ -3506,10 +2982,9 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
     {
         bool checkPrefabSig = luaSigIds != null;
         bool anyPrefabSigMatch = false;
-        bool writeWireVisual = fastWireReg && ConnectionPanel.ShouldDebugDrawWiring;
         bool colorComputed = false;
         Color signalColor = default;
-        float nowUnpaused = writeWireVisual ? (float)Timing.TotalTimeUnpaused : 0.0f;
+        float nowUnpaused = fastWireReg ? (float)Timing.TotalTimeUnpaused : 0.0f;
 
         for (int i = 0; i < entries.Length; i++)
         {
@@ -3531,15 +3006,12 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
             }
             if (fastWireReg)
             {
-                if (writeWireVisual)
+                if (!colorComputed)
                 {
-                    if (!colorComputed)
-                    {
-                        signalColor = GetWireSignalColorFast(signal.value);
-                        colorComputed = true;
-                    }
-                    WireLastReceivedSignal(entry.Wire) = new Wire.VisualSignal(nowUnpaused, signalColor, entry.Dir);
+                    signalColor = GetWireSignalColorFast(signal.value);
+                    colorComputed = true;
                 }
+                WireLastReceivedSignal(entry.Wire) = new Wire.VisualSignal(nowUnpaused, signalColor, entry.Dir);
             }
             else
             {
@@ -4000,19 +3472,12 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
             else if (ReferenceEquals(icT, waterDetectorType)) { k = CompKind.WaterDetector; }
             else if (ReferenceEquals(icT, delayType)) { k = CompKind.Delay; }
             else if (boolOpType != null && boolOpType.IsAssignableFrom(icT)) { k = CompKind.BoolOp; }
-            else if (icT == typeof(Pump)) { k = CompKind.Pump; }
             else if (ReferenceEquals(icT, memoryCompType)) { k = CompKind.Memory; }
             else if (icT == typeof(Powered)) { k = CompKind.PoweredExact; }
             else if (icT == typeof(ItemContainer)) { k = CompKind.ItemContainer; }
             else if (icT == typeof(Wearable)) { k = CompKind.Wearable; }
             else if (ReferenceEquals(icT, equalsCompType)) { k = CompKind.Equals; }
             else if (ReferenceEquals(icT, greaterCompType)) { k = CompKind.Greater; }
-            else if (ReferenceEquals(icT, meleeWeaponType)) { k = CompKind.MeleeWeapon; }
-            else if (icT == typeof(Turret)) { k = CompKind.Turret; }
-            else if (icT == typeof(Controller)) { k = CompKind.Controller; }
-            else if (icT == typeof(ItemLabel)) { k = CompKind.ItemLabel; }
-            else if (icT == typeof(Planter)) { k = CompKind.Planter; }
-            else if (ReferenceEquals(icT, buttonTerminalType)) { k = CompKind.ButtonTerminal; }
 
             var seDict = CompStatusEffectLists(ic);
             byte sFlags = 0;
@@ -4949,6 +4414,7 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         {
             ComponentSleepAndMotionSensorOpt.ApplyItemComponentStatusEffectsDirect(pc, ActionType.OnActive, deltaTime);
         }
+        charge = PcCharge(pc);
 
         if (meta.PowerValOutConn != null)
         {
@@ -4997,700 +4463,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
             }
             else if (item.LastSentSignalRecipients.Count > 0) { item.LastSentSignalRecipients.Clear(); }
         }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryUpdatePumpUltraFast(Pump pump, Item item, float deltaTime)
-    {
-        Hull? hull = item.CurrentHull;
-        float? targetLevel = pump.TargetLevel;
-        if (hull == null)
-        {
-            PumpSpeedLockTimer(pump) -= deltaTime;
-            PumpIsActiveLockTimer(pump) -= deltaTime;
-            PumpCurrFlow(pump) = 0.0f;
-            if (targetLevel.HasValue)
-            {
-                PumpFlowPercentage(pump) = 0.0f;
-            }
-            return true;
-        }
-
-        float nextFlow = PumpFlowPercentage(pump);
-        if (targetLevel.HasValue)
-        {
-            if (hull.linkedTo.Count > 0) { return false; }
-            float rawFlow = (targetLevel.Value - HullWaterVolume(hull) / hull.Volume * 100.0f) * 10.0f;
-            if (MathUtils.IsValid(rawFlow))
-            {
-                nextFlow = MathF.Round(MathHelper.Clamp(rawFlow, -100.0f, 100.0f));
-            }
-        }
-
-        if (CompIsActiveField(pump) && !PumpDisabled(pump) &&
-            (nextFlow > 0.0f || (nextFlow < 0.0f && HullWaterVolume(hull) > 0.0f)))
-        {
-            return false;
-        }
-
-        PumpSpeedLockTimer(pump) -= deltaTime;
-        PumpIsActiveLockTimer(pump) -= deltaTime;
-        PumpCurrFlow(pump) = 0.0f;
-        if (targetLevel.HasValue)
-        {
-            PumpFlowPercentage(pump) = nextFlow;
-        }
-
-#if SERVER
-        ref float netTimer = ref PumpNetworkUpdateTimer(pump);
-        netTimer -= deltaTime;
-        if (netTimer <= 0.0f)
-        {
-            item.CreateServerEvent(pump);
-            netTimer = 5.0f;
-        }
-#endif
-        return true;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryUpdateMeleeWeaponUltraFast(Holdable mw, bool hasOnActiveSE, Item item, float deltaTime)
-    {
-        if (meleePreCheckFast == null) { return false; }
-        PhysicsBody? body = item.body;
-        if (body == null) { return false; }
-
-        bool bodyEnabled = body.Enabled;
-        Character? picker = bodyEnabled ? PickablePicker(mw) : null;
-        bool isHeld = false;
-        if (picker != null)
-        {
-            CharacterInventory? inv = picker.Inventory;
-            if (inv != null)
-            {
-                isHeld = ReferenceEquals(inv.GetItemInLimbSlot(InvSlotType.RightHand), item) ||
-                         ReferenceEquals(inv.GetItemInLimbSlot(InvSlotType.LeftHand), item);
-            }
-        }
-        bool isAimKey = picker != null && isHeld && picker.IsKeyDown(InputType.Aim);
-
-        int status = meleePreCheckFast(mw, deltaTime, bodyEnabled, isHeld, isAimKey);
-        if (status == 0) { return false; }
-        if (status == 1)
-        {
-            if (bodyEnabled && !isHeld)
-            {
-                mw.IsActive = false;
-            }
-            return true;
-        }
-
-        if (hasOnActiveSE)
-        {
-            ComponentSleepAndMotionSensorOpt.ApplyItemComponentStatusEffectsDirect(mw, ActionType.OnActive, deltaTime, picker);
-        }
-
-        if (body.Dir != picker!.AnimController.Dir)
-        {
-            item.FlipX(relativeToSub: false);
-        }
-
-        ref float equipRotTimer = ref HoldableEquipRotationTimer(mw);
-        equipRotTimer += deltaTime;
-        float equipRotRad = HoldableEquipRotationRad(mw);
-        float rotationOffset = MathUtils.NearlyEqual(equipRotRad, 0.0f)
-            ? 0.0f
-            : MathHelper.Lerp(equipRotRad, 0.0f, MathHelper.Clamp(equipRotTimer / mw.EquipRotationDuration, 0.0f, 1.0f));
-
-        picker.AnimController.HoldItem(
-            deltaTime,
-            item,
-            HoldableHandlePos(mw),
-            itemPos: HoldableHoldPos(mw),
-            aim: false,
-            HoldableHoldAngle(mw),
-            rotationOffset);
-        return true;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryUpdateTurretUltraFast(Turret turret, bool hasOnActiveSE, Item item, ItemUltraMeta meta, float deltaTime, Camera cam)
-    {
-        if (turretGetChargingState == null || turretSetChargingState == null) { return false; }
-        if (turret.User != null || turret.AutoOperate) { return false; }
-        if (TurretTryingToCharge(turret) || TurretCurrentChargeTime(turret) > 0.0f) { return false; }
-        if (turret.SingleChargedShot && TurretReload(turret) > 0.0f) { return false; }
-        if (TurretRecvPosPrev(turret) || TurretRecvPos(turret)) { return false; }
-        if (TurretActiveProjectiles(turret).Count > 0) { return false; }
-        if (TurretAngularVelocity(turret) != 0.0f) { return false; }
-
-        float minRot = TurretMinRotation(turret);
-        float maxRot = TurretMaxRotation(turret);
-        float barrelRot = turret.BarrelRotation;
-        bool fixedRot = MathUtils.NearlyEqual(minRot, maxRot);
-        if (!fixedRot)
-        {
-            float mid = (minRot + maxRot) * 0.5f;
-            float maxDist = (maxRot - minRot) * 0.5f;
-            float targetRot = TurretTargetRotation(turret);
-            if (Math.Abs(MathHelper.WrapAngle(targetRot - mid)) > maxDist) { return false; }
-            if (MathHelper.WrapAngle(targetRot - barrelRot) != 0.0f) { return false; }
-            if (Math.Abs(MathHelper.WrapAngle(barrelRot - mid)) > maxDist) { return false; }
-        }
-
-#if CLIENT
-        if (TurretMoveSoundChannel(turret) != null || TurretChargeSoundChannel(turret) != null) { return false; }
-        if (turretGetChargingState(turret) != 0) { return false; }
-        if (ReferenceEquals(Character.Controlled?.SelectedItem, item)) { return false; }
-#endif
-
-        TurretCam(turret) = cam;
-
-        ref float reload = ref TurretReload(turret);
-        if (reload > 0.0f) { reload -= deltaTime; }
-
-        if (!MathUtils.NearlyEqual(item.Rotation, TurretPrevBaseRot(turret)) ||
-            !MathUtils.NearlyEqual(item.Scale, TurretPrevScale(turret)))
-        {
-            CallTurretUpdateTransformedBarrelPos(turret);
-        }
-
-        ref float resetUser = ref TurretResetUserTimer(turret);
-        resetUser -= deltaTime;
-        ref float resetActive = ref TurretResetActiveUserTimer(turret);
-        resetActive -= deltaTime;
-        if (resetActive <= 0.0f)
-        {
-            TurretHasBeenActivelyUsed(turret) = false;
-        }
-
-        if (hasOnActiveSE)
-        {
-            ComponentSleepAndMotionSensorOpt.ApplyItemComponentStatusEffectsDirect(turret, ActionType.OnActive, deltaTime);
-        }
-
-        int deg = (int)MathHelper.ToDegrees(turret.BarrelRotation);
-        if (meta.PrevTurretDeg != deg)
-        {
-            meta.PrevTurretDeg = deg;
-            meta.PrevTurretDegStr = deg.ToString(CultureInfo.InvariantCulture);
-        }
-        SendSignalCached(item, meta.PositionOutConn, meta.PrevTurretDegStr!);
-
-        turretSetChargingState(turret, 0);
-
-#if CLIENT
-        TurretRecoilTimer(turret) -= deltaTime;
-#endif
-
-        if (!fixedRot)
-        {
-            ref float aiFind = ref TurretAiFindTargetTimer(turret);
-            if (aiFind > 0.0f) { aiFind -= deltaTime; }
-        }
-
-        List<LightComponent>? lights = TurretLightComponents(turret);
-        if (lights != null)
-        {
-            float lRot = turret.BarrelRotation - item.RotationRad;
-            int lCount = lights.Count;
-            for (int i = 0; i < lCount; i++)
-            {
-                if (lights[i].Rotation != lRot)
-                {
-                    lights[i].Rotation = lRot;
-                }
-            }
-        }
-
-        return true;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryUpdateControllerUltraFast(Controller ctrl, bool hasOnActiveSE, Item item, ItemUltraMeta meta, float deltaTime, Camera cam)
-    {
-        if (hasNeurotraumaOnController && item.Prefab.Identifier == IdOperatingTable) { return false; }
-
-        Character? user = ctrl.User;
-        bool needInteractCheck = false;
-        float nextInteractTimer = 0.0f;
-        if (user != null)
-        {
-            if (ctrl.ForceUserToStayAttached || ControllerSpawnItemPrefab(ctrl) != null || ControllerForceSelectNextFrame(ctrl))
-            {
-                return false;
-            }
-            if (user.Removed || !user.IsAnySelectedItem(item) || ItemParentInventory(item) != null)
-            {
-                return false;
-            }
-            bool inWater = user.AnimController.InWater;
-            if ((ctrl.UsableIn == Controller.UseEnvironment.Water && !inWater) ||
-                (ctrl.UsableIn == Controller.UseEnvironment.Air && inWater))
-            {
-                return false;
-            }
-            nextInteractTimer = ControllerUserCanInteractCheckTimer(ctrl) - deltaTime;
-            needInteractCheck = nextInteractTimer <= 0.0f;
-            if (needInteractCheck && !user.CanInteractWith(item))
-            {
-                return false;
-            }
-        }
-
-        ControllerCam(ctrl) = cam;
-        if (!ctrl.ForceUserToStayAttached)
-        {
-            ControllerUserInCorrectPos(ctrl) = false;
-        }
-
-        bool isToggle = ctrl.IsToggle;
-        string signal = isToggle && ctrl.State ? ControllerOutput(ctrl) : ControllerFalseOutput(ctrl);
-        bool hasSignal = !string.IsNullOrEmpty(signal);
-
-        if (item.Connections != null && isToggle && hasSignal)
-        {
-            bool outOfPower = false;
-            if (ctrl.RequirePower)
-            {
-                List<ItemComponent> comps = item.Components;
-                int cVer = CompListVersion(comps);
-                if (meta.ControllerPoweredCompVer != cVer)
-                {
-                    Powered? foundPw = null;
-                    for (int i = 0; i < comps.Count; i++)
-                    {
-                        if (comps[i] is Powered p) { foundPw = p; break; }
-                    }
-                    meta.CachedControllerPowered = foundPw;
-                    meta.ControllerPoweredCompVer = cVer;
-                }
-                Powered? pw = meta.CachedControllerPowered;
-                outOfPower = pw == null || FastGetVoltageInline(pw) < PoweredMinVoltage(pw);
-            }
-            if (!outOfPower)
-            {
-                SendSignalCached(item, meta.SignalOutConn, signal);
-                SendSignalCached(item, meta.TriggerOutConn, signal);
-            }
-        }
-
-        ControllerForceSelectNextFrame(ctrl) = false;
-
-        if (user == null)
-        {
-            ControllerUserCanInteractCheckTimer(ctrl) -= deltaTime;
-            if (item.Connections == null || !isToggle || !hasSignal)
-            {
-                ctrl.IsActive = false;
-            }
-            return true;
-        }
-
-        ControllerUserCanInteractCheckTimer(ctrl) = needInteractCheck ? 1.0f : nextInteractTimer;
-
-        AnimController anim = user.AnimController;
-        anim.StartUsingItem();
-
-        Vector2 userPos = ControllerUserPos(ctrl);
-        bool hasOtherSec = user.HasSelectedAnotherSecondaryItem(item);
-        if (userPos != Vector2.Zero)
-        {
-            Vector2 diff = (item.WorldPosition + userPos) - user.WorldPosition;
-            if (anim.InWater)
-            {
-                if (diff.LengthSquared() > 900.0f)
-                {
-                    anim.TargetMovement = Vector2.Clamp(diff * 0.01f, -Vector2.One, Vector2.One);
-                    anim.TargetDir = diff.X > 0.0f ? Direction.Right : Direction.Left;
-                }
-                else
-                {
-                    anim.TargetMovement = Vector2.Zero;
-                    ControllerUserInCorrectPos(ctrl) = true;
-                }
-            }
-            else
-            {
-                if (!hasOtherSec)
-                {
-                    diff.Y = 0.0f;
-                    if (GameMain.NetworkMember is { IsClient: true } && !ReferenceEquals(user, Character.Controlled))
-                    {
-                        if (Math.Abs(diff.X) > 20.0f)
-                        {
-                            return true;
-                        }
-                        if (Math.Abs(diff.X) > 0.1f)
-                        {
-                            anim.Collider.LinearVelocity = new Vector2(diff.X * 0.1f, anim.Collider.LinearVelocity.Y);
-                        }
-                    }
-                    else if (Math.Abs(diff.X) > 10.0f)
-                    {
-                        anim.TargetMovement = Vector2.Normalize(diff);
-                        anim.TargetDir = diff.X > 0.0f ? Direction.Right : Direction.Left;
-                        return true;
-                    }
-                    anim.TargetMovement = Vector2.Zero;
-                }
-                ControllerUserInCorrectPos(ctrl) = true;
-            }
-        }
-
-        if (hasOnActiveSE)
-        {
-            ComponentSleepAndMotionSensorOpt.ApplyItemComponentStatusEffectsDirect(ctrl, ActionType.OnActive, deltaTime, user);
-        }
-
-        List<LimbPos> lps = ControllerLimbPositions(ctrl);
-        int lpCount = lps.Count;
-        if (lpCount == 0) { return true; }
-
-        anim.StartUsingItem();
-        if (user.SelectedItem != null)
-        {
-            anim.ResetPullJoints(IsLowerBodyPredicate);
-        }
-        else
-        {
-            anim.ResetPullJoints();
-        }
-
-        Direction d = ControllerDir(ctrl);
-        if (d != 0) { anim.TargetDir = d; }
-
-        bool isSecWithPrimary = ReferenceEquals(item, user.SelectedSecondaryItem) && user.SelectedItem != null;
-        Rectangle wr = item.WorldRect;
-        Vector2 rectOrigin = new Vector2(wr.X, wr.Y);
-        float scale = item.Scale;
-        CharacterInventory? inv = user.Inventory;
-
-        for (int i = 0; i < lpCount; i++)
-        {
-            LimbPos lb = lps[i];
-            Limb? limb = anim.GetLimb(lb.LimbType);
-            if (limb == null || !limb.body.Enabled) { continue; }
-            if (limb.IsLowerBody && hasOtherSec) { continue; }
-            if (limb.IsArm && isSecWithPrimary) { continue; }
-            if (lb.AllowUsingLimb && inv != null)
-            {
-                switch (lb.LimbType)
-                {
-                    case LimbType.RightHand:
-                    case LimbType.RightForearm:
-                    case LimbType.RightArm:
-                        if (inv.GetItemInLimbSlot(InvSlotType.RightHand) != null) { continue; }
-                        break;
-                    case LimbType.LeftHand:
-                    case LimbType.LeftForearm:
-                    case LimbType.LeftArm:
-                        if (inv.GetItemInLimbSlot(InvSlotType.LeftHand) != null) { continue; }
-                        break;
-                }
-            }
-            limb.Disabled = true;
-            Vector2 worldPos = rectOrigin + lb.Position * scale;
-            Vector2 diff = worldPos - limb.WorldPosition;
-            limb.PullJointEnabled = true;
-            limb.PullJointWorldAnchorB = limb.SimPosition + ConvertUnits.ToSimUnits(diff);
-        }
-
-        return true;
-    }
-
-    private static bool TryUpdatePlanterUltraFast(Planter planter, bool hasOnActiveSE, Item item, ItemUltraMeta meta, float deltaTime)
-    {
-        if (hasOnActiveSE)
-        {
-            ComponentSleepAndMotionSensorOpt.ApplyItemComponentStatusEffectsDirect(planter, ActionType.OnActive, deltaTime);
-        }
-
-        ref float lightTimer = ref PlanterLightRecalcTimer(planter);
-        if (lightTimer > 0.0f) { lightTimer -= deltaTime; }
-
-        PlanterCache pc = meta.Planter ??= new PlanterCache(ItemConnections(item));
-        List<ItemComponent> comps = item.Components;
-        int cVer = CompListVersion(comps);
-        if (pc.HoldableCompVer != cVer)
-        {
-            Holdable? foundHold = null;
-            for (int i = 0; i < comps.Count; i++)
-            {
-                if (comps[i] is Holdable h) { foundHold = h; break; }
-            }
-            pc.Holdable = foundHold;
-            pc.HoldableCompVer = cVer;
-        }
-        bool hasBeenPlaced = pc.Holdable is { Attachable: true, Attached: true };
-        CompCanBeSelected(planter) = hasBeenPlaced;
-        CompCanBePicked(planter) = !hasBeenPlaced;
-
-#if SERVER
-        PlanterServerUpdateTimer(planter) += deltaTime;
-#endif
-
-        Growable?[] seeds = planter.GrowableSeeds;
-        ItemContainer? container = PlanterContainer(planter);
-        if (container?.Inventory is { } inv)
-        {
-            int cap = Math.Min(inv.Capacity, seeds.Length);
-            if (pc.LastSlotItems.Length != cap)
-            {
-                pc.LastSlotItems = cap == 0 ? Array.Empty<Item?>() : new Item?[cap];
-                pc.SlotsScannedOnce = false;
-            }
-            Inventory.ItemSlot[] invSlots = InventorySlots(inv);
-            bool recreateHudTexts = false;
-            for (int i = 0; i < cap; i++)
-            {
-                List<Item> slotItems = ItemSlotItems(invSlots[i]);
-                Item? contained = slotItems.Count > 0 ? slotItems[0] : null;
-                if (!pc.SlotsScannedOnce || !ReferenceEquals(contained, pc.LastSlotItems[i]))
-                {
-                    pc.LastSlotItems[i] = contained;
-                    Growable? growable = contained?.GetComponent<Growable>();
-                    if (growable != null)
-                    {
-                        recreateHudTexts |= !ReferenceEquals(seeds[i], growable);
-                        seeds[i] = growable;
-                        growable.IsActive = true;
-                    }
-                    else
-                    {
-                        if (seeds[i] is { } oldGrowable)
-                        {
-                            oldGrowable.Decayed = true;
-                            oldGrowable.IsActive = false;
-                            recreateHudTexts = true;
-                        }
-                        seeds[i] = null;
-                    }
-                }
-                else if (seeds[i] is { } existing && !CompIsActiveField(existing))
-                {
-                    existing.IsActive = true;
-                }
-            }
-            pc.SlotsScannedOnce = true;
-#if CLIENT
-            if (recreateHudTexts) { CharacterHUD.RecreateHudTexts = true; }
-#endif
-        }
-
-        if (PlanterHasConnectionPanel(planter) && (PlanterPowered(planter)?.HasPower ?? true))
-        {
-            bool uiSelected = ShouldUpdateUnwiredSignal(item);
-
-            Connection? wConn = pc.WaterPctConn;
-            if (wConn != null && (IsConnectionWired(wConn) || uiSelected))
-            {
-                int wp = (int)Math.Round(planter.NormalizedWaterLevel * 100.0f);
-                SendIntSignalCached(item, wConn, wp, ref PlanterPrevWater(planter), ref PlanterWaterSig(planter));
-            }
-
-            Connection? fConn = pc.FertilizerPctConn;
-            if (fConn != null && (IsConnectionWired(fConn) || uiSelected))
-            {
-                int fp = (int)Math.Round(planter.NormalizedFertilizerLevel * 100.0f);
-                SendIntSignalCached(item, fConn, fp, ref PlanterPrevFert(planter), ref PlanterFertSig(planter));
-            }
-
-            Connection? sConn = pc.SalinityConn;
-            if (sConn != null && (IsConnectionWired(sConn) || uiSelected))
-            {
-                int salFixed = (int)Math.Round(planter.Salinity * 100.0f);
-                ref int prevSal = ref PlanterPrevSalinity(planter);
-                ref string? salSig = ref PlanterSalinitySig(planter);
-                if (salFixed != prevSal || salSig == null)
-                {
-                    prevSal = salFixed;
-                    salSig = (salFixed / 100.0f).ToString("0.00", CultureInfo.InvariantCulture);
-                }
-                SendSignalCached(item, sConn, salSig);
-            }
-
-            Connection? lConn = pc.LightConn;
-            if (lConn != null && (IsConnectionWired(lConn) || uiSelected))
-            {
-                int light = (int)Math.Round(planter.PlantLightAmount);
-                SendIntSignalCached(item, lConn, light, ref PlanterPrevLight(planter), ref PlanterLightSig(planter));
-            }
-
-            Connection? hConn = pc.HealthPctConn;
-            if (hConn != null && (IsConnectionWired(hConn) || uiSelected))
-            {
-                float minRatio = 1.0f;
-                bool hasPlants = false;
-                for (int i = 0; i < seeds.Length; i++)
-                {
-                    Growable? g = seeds[i];
-                    if (g == null || g.MaxHealth <= 0.0f) { continue; }
-                    hasPlants = true;
-                    float r = g.Health / g.MaxHealth;
-                    if (r < minRatio) { minRatio = r; }
-                }
-                int hp = hasPlants ? (int)Math.Round(minRatio * 100.0f) : 100;
-                SendIntSignalCached(item, hConn, hp, ref PlanterPrevHealth(planter), ref PlanterHealthSig(planter));
-            }
-            else if (item.LastSentSignalRecipients.Count > 0)
-            {
-                item.LastSentSignalRecipients.Clear();
-            }
-        }
-
-        if (GameMain.NetworkMember is { IsClient: true }) { return true; }
-
-        ref float growthTimer = ref PlanterGrowthTickTimer(planter);
-        if (hasBeenPlaced && ItemParentInventory(item) == null)
-        {
-            growthTimer += deltaTime;
-        }
-
-        float growthTickDelay = Planter.DebugGrowthMultiplier is float dm ? Planter.GrowthTickDelay / dm : Planter.GrowthTickDelay;
-        growthTimer = Math.Min(growthTimer, growthTickDelay * 50.0f);
-        while (growthTimer > growthTickDelay)
-        {
-            for (int i = 0; i < seeds.Length; i++)
-            {
-                if (seeds[i] is { } seed)
-                {
-                    PlantSlot slot = planter.PlantSlots.TryGetValue(i, out PlantSlot ps) ? ps : Planter.NullSlot;
-                    seed.OnGrowthTick(planter, slot, growthTickDelay);
-                }
-            }
-            growthTimer -= growthTickDelay;
-        }
-
-        if (ItemInWater(item) && hasBeenPlaced)
-        {
-            planter.CurrentWater += planter.WateringWhenFlooded * deltaTime;
-            planter.Salinity += planter.SaltAbsorptionRate * deltaTime;
-        }
-
-#if SERVER
-        if (PlanterServerUpdateTimer(planter) > 1.0f &&
-            (!MathUtils.NearlyEqual(PlanterLastSentWater(planter), planter.CurrentWater) ||
-             !MathUtils.NearlyEqual(PlanterLastSentFert(planter), planter.Fertilizer) ||
-             !MathUtils.NearlyEqual(PlanterLastSentSalinity(planter), planter.Salinity) ||
-             !MathUtils.NearlyEqual(PlanterLastSentTargetWater(planter), planter.TargetWaterLevel)))
-        {
-            CallPlanterServerUpdateNow(planter);
-        }
-#endif
-        return true;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryUpdateItemLabelUltraFast(ItemLabel label, bool hasOnActiveSE, float deltaTime)
-    {
-#if SERVER
-        if (hasOnActiveSE)
-        {
-            ComponentSleepAndMotionSensorOpt.ApplyItemComponentStatusEffectsDirect(label, ActionType.OnActive, deltaTime);
-        }
-        return true;
-#else
-        if (ItemLabelParseSpecial(label)) { return false; }
-        if (!ItemLabelScrollable(label))
-        {
-            label.IsActive = false;
-            return true;
-        }
-        if (ItemLabelScrollingText(label) == null) { return false; }
-        if (!ItemLabelNeedsScrolling(label)) { return true; }
-        return ComponentSleepAndMotionSensorOpt.TryUpdateItemLabelScrollDirect(label, deltaTime);
-#endif
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryUpdateButtonTerminalUltraFast(ItemComponent ic, bool hasOnActiveSE, Item item, ItemUltraMeta meta, float deltaTime)
-    {
-        if (btGetContainer == null || btGetActivatingPrefabs == null) { return false; }
-        if (hasOnActiveSE)
-        {
-            ComponentSleepAndMotionSensorOpt.ApplyItemComponentStatusEffectsDirect(ic, ActionType.OnActive, deltaTime);
-        }
-
-        Connection? stateConn = meta.StateOutConn;
-        if (stateConn == null) { return true; }
-        if (!NeedsSignalOutput(item, stateConn, out bool wired)) { return true; }
-
-        HashSet<ItemPrefab>? prefabs = btGetActivatingPrefabs(ic);
-        bool isActivated;
-        if (prefabs == null || prefabs.Count == 0)
-        {
-            isActivated = true;
-        }
-        else
-        {
-            ItemContainer? container = btGetContainer(ic);
-            if (container == null || container.Inventory == null)
-            {
-                isActivated = false;
-            }
-            else
-            {
-                Inventory.ItemSlot[] slots = InventorySlots(container.Inventory);
-                int cVer = getContainerContainedVersion != null ? getContainerContainedVersion(container) : 0;
-                int sVer = 0;
-                if (slots.Length == 1)
-                {
-                    sVer = ItemListVersion(ItemSlotItems(slots[0]));
-                }
-                else
-                {
-                    for (int s = 0; s < slots.Length; s++)
-                    {
-                        sVer = unchecked(sVer * 31 + ItemListVersion(ItemSlotItems(slots[s])));
-                    }
-                }
-                int pVer = ItemPrefabSetVersion(prefabs);
-                ButtonTerminalCache bt = meta.BtCache ??= new ButtonTerminalCache();
-                if (!ReferenceEquals(bt.CachedContainer, container) ||
-                    bt.ContainerVer != cVer ||
-                    bt.SlotVer != sVer ||
-                    bt.PrefabSetVer != pVer)
-                {
-                    bool found = false;
-                    for (int s = 0; s < slots.Length && !found; s++)
-                    {
-                        List<Item> slotItems = ItemSlotItems(slots[s]);
-                        int sc = slotItems.Count;
-                        for (int k = 0; k < sc; k++)
-                        {
-                            Item contained = slotItems[k];
-                            if (contained != null && prefabs.Contains(contained.Prefab))
-                            {
-                                found = true;
-                                break;
-                            }
-                        }
-                    }
-                    bt.CachedContainer = container;
-                    bt.ContainerVer = cVer;
-                    bt.SlotVer = sVer;
-                    bt.PrefabSetVer = pVer;
-                    bt.CachedActivated = found;
-                }
-                isActivated = bt.CachedActivated;
-            }
-        }
-
-        string sig = isActivated ? "1" : "0";
-        if (wired)
-        {
-            SendSignalDirectFast(item, MakeSignal(sig, 0, null, item, 0.0f, 1.0f), stateConn);
-        }
-        else
-        {
-            if (item.LastSentSignalRecipients.Count > 0)
-            {
-                item.LastSentSignalRecipients.Clear();
-            }
-            ConnLastSent(stateConn) = MakeSignal(sig, 0, null, item, 0.0f, 1.0f);
-        }
-        return true;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -5808,20 +4580,12 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
             case CompKind.BoolOp:
             {
                 if (boolOpUpdateFast == null) { return false; }
-                if (boolOpUpdateFast(ic, deltaTime, out string? boSig, out Character? sender, out bool canSleep) && !string.IsNullOrEmpty(boSig))
+                if (boolOpUpdateFast(ic, deltaTime, out string? boSig, out Character? sender) && !string.IsNullOrEmpty(boSig))
                 {
-                    Connection? outConn = meta.SignalOutConn;
-                    SendSignalCached(item, outConn, boSig, stepsTaken: 0, sender: sender);
-                    if (canSleep)
-                    {
-                        TrySleepUnwiredBoolOp(ic, item, outConn, sFlags);
-                    }
+                    SendSignalCached(item, meta.SignalOutConn, boSig, stepsTaken: 0, sender: sender);
                 }
                 return true;
             }
-
-            case CompKind.Pump:
-                return TryUpdatePumpUltraFast((Pump)ic, item, deltaTime);
 
             case CompKind.Memory:
                 if (memoryGetValue == null) { return false; }
@@ -5858,13 +4622,9 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
             case CompKind.Equals:
             {
                 if (equalsStepFast == null) { return false; }
-                if (equalsStepFast(ic, deltaTime, out string? eqSig, out Character? eqSender, out bool canSleep) && !string.IsNullOrEmpty(eqSig))
+                if (equalsStepFast(ic, deltaTime, out string? eqSig, out Character? eqSender) && !string.IsNullOrEmpty(eqSig))
                 {
                     SendSignalCached(item, meta.SignalOutConn, eqSig, stepsTaken: 0, sender: eqSender);
-                }
-                else if (canSleep)
-                {
-                    TrySleepEqualsOrGreater(ic, sFlags);
                 }
                 return true;
             }
@@ -5872,34 +4632,12 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
             case CompKind.Greater:
             {
                 if (greaterStepFast == null) { return false; }
-                if (greaterStepFast(ic, deltaTime, out string? grSig, out bool canSleep) && !string.IsNullOrEmpty(grSig))
+                if (greaterStepFast(ic, deltaTime, out string? grSig) && !string.IsNullOrEmpty(grSig))
                 {
                     SendSignalCached(item, meta.SignalOutConn, grSig);
                 }
-                else if (canSleep)
-                {
-                    TrySleepEqualsOrGreater(ic, sFlags);
-                }
                 return true;
             }
-
-            case CompKind.MeleeWeapon:
-                return TryUpdateMeleeWeaponUltraFast((Holdable)ic, (sFlags & SlotFlagHasOnActiveSE) != 0, item, deltaTime);
-
-            case CompKind.Turret:
-                return TryUpdateTurretUltraFast((Turret)ic, (sFlags & SlotFlagHasOnActiveSE) != 0, item, meta, deltaTime, cam);
-
-            case CompKind.Controller:
-                return TryUpdateControllerUltraFast((Controller)ic, (sFlags & SlotFlagHasOnActiveSE) != 0, item, meta, deltaTime, cam);
-
-            case CompKind.ItemLabel:
-                return TryUpdateItemLabelUltraFast((ItemLabel)ic, (sFlags & SlotFlagHasOnActiveSE) != 0, deltaTime);
-
-            case CompKind.Planter:
-                return TryUpdatePlanterUltraFast((Planter)ic, (sFlags & SlotFlagHasOnActiveSE) != 0, item, meta, deltaTime);
-
-            case CompKind.ButtonTerminal:
-                return TryUpdateButtonTerminalUltraFast(ic, (sFlags & SlotFlagHasOnActiveSE) != 0, item, meta, deltaTime);
 
             default:
                 return false;
@@ -7200,7 +5938,7 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         var dm = new DynamicMethod(
             "BaroTurbo_Sparse_BoolOpUpdate",
             typeof(bool),
-            new[] { typeof(ItemComponent), typeof(float), typeof(string).MakeByRefType(), typeof(Character).MakeByRefType(), typeof(bool).MakeByRefType() },
+            new[] { typeof(ItemComponent), typeof(float), typeof(string).MakeByRefType(), typeof(Character).MakeByRefType() },
             boolOpT,
             skipVisibility: true);
         ILGenerator il = dm.GetILGenerator();
@@ -7316,9 +6054,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         il.Emit(OpCodes.Ldarg_3);
         il.Emit(OpCodes.Ldnull);
         il.Emit(OpCodes.Stind_Ref);
-        il.Emit(OpCodes.Ldarg_S, (byte)4);
-        il.Emit(OpCodes.Ldc_I4_0);
-        il.Emit(OpCodes.Stind_I1);
         il.Emit(OpCodes.Ldc_I4_0);
         il.Emit(OpCodes.Ret);
 
@@ -7344,13 +6079,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
 
         il.MarkLabel(lblSenderDone);
         il.Emit(OpCodes.Stind_Ref);
-        il.Emit(OpCodes.Ldarg_S, (byte)4);
-        il.Emit(OpCodes.Ldloc, locState);
-        il.Emit(OpCodes.Ldc_I4_0);
-        il.Emit(OpCodes.Ceq);
-        il.Emit(OpCodes.Ldloc, locAllOut);
-        il.Emit(OpCodes.And);
-        il.Emit(OpCodes.Stind_I1);
         il.Emit(OpCodes.Ldc_I4_1);
         il.Emit(OpCodes.Ret);
 
@@ -7439,108 +6167,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         return (BoolOpRecvDelegate)dm.CreateDelegate(typeof(BoolOpRecvDelegate));
     }
 
-    private static NotRecvDelegate? BuildNotRecvFast(Type notT)
-    {
-        FieldInfo? fRecv = AccessTools.Field(notT, "signalReceived");
-        MethodInfo? mStrEq = AccessTools.Method(typeof(string), "op_Equality", new[] { typeof(string), typeof(string) });
-        MethodInfo? mIsNullOrEmpty = AccessTools.Method(typeof(string), nameof(string.IsNullOrEmpty), new[] { typeof(string) });
-        if (fRecv == null || mStrEq == null || mIsNullOrEmpty == null) { return null; }
-
-        var dm = new DynamicMethod(
-            "BaroTurbo_Sparse_NotRecv",
-            typeof(void),
-            new[] { typeof(ItemComponent), typeof(string), typeof(string).MakeByRefType() },
-            notT,
-            skipVisibility: true);
-        ILGenerator il = dm.GetILGenerator();
-        Label lblOne = il.DefineLabel();
-        Label lblStore = il.DefineLabel();
-
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Castclass, notT);
-        il.Emit(OpCodes.Ldc_I4_1);
-        il.Emit(OpCodes.Stfld, fRecv);
-
-        il.Emit(OpCodes.Ldarg_2);
-        il.Emit(OpCodes.Ldarg_1);
-        il.Emit(OpCodes.Call, mIsNullOrEmpty);
-        il.Emit(OpCodes.Brtrue_S, lblOne);
-        il.Emit(OpCodes.Ldarg_1);
-        il.Emit(OpCodes.Ldstr, "0");
-        il.Emit(OpCodes.Call, mStrEq);
-        il.Emit(OpCodes.Brtrue_S, lblOne);
-
-        il.Emit(OpCodes.Ldstr, "0");
-        il.Emit(OpCodes.Br_S, lblStore);
-
-        il.MarkLabel(lblOne);
-        il.Emit(OpCodes.Ldstr, "1");
-
-        il.MarkLabel(lblStore);
-        il.Emit(OpCodes.Stind_Ref);
-        il.Emit(OpCodes.Ret);
-        return (NotRecvDelegate)dm.CreateDelegate(typeof(NotRecvDelegate));
-    }
-
-    private static SigCheckRecvDelegate? BuildSigCheckRecvFast(Type scT)
-    {
-        MethodInfo? mGetTarget = AccessTools.PropertyGetter(scT, "TargetSignal");
-        FieldInfo? fOut = AccessTools.Field(scT, "output");
-        FieldInfo? fFalseOut = AccessTools.Field(scT, "falseOutput");
-        MethodInfo? mStrEq = AccessTools.Method(typeof(string), "op_Equality", new[] { typeof(string), typeof(string) });
-        if (mGetTarget == null || fOut == null || fFalseOut == null || mStrEq == null) { return null; }
-
-        var dm = new DynamicMethod(
-            "BaroTurbo_Sparse_SigCheckRecv",
-            typeof(bool),
-            new[] { typeof(ItemComponent), typeof(string), typeof(string), typeof(string).MakeByRefType() },
-            scT,
-            skipVisibility: true);
-        ILGenerator il = dm.GetILGenerator();
-        LocalBuilder locSc = il.DeclareLocal(scT);
-        Label lblNotIn = il.DefineLabel();
-        Label lblFalse = il.DefineLabel();
-        Label lblStore = il.DefineLabel();
-
-        il.Emit(OpCodes.Ldarg_2);
-        il.Emit(OpCodes.Ldstr, "signal_in");
-        il.Emit(OpCodes.Call, mStrEq);
-        il.Emit(OpCodes.Brfalse_S, lblNotIn);
-
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Castclass, scT);
-        il.Emit(OpCodes.Stloc, locSc);
-
-        il.Emit(OpCodes.Ldarg_3);
-        il.Emit(OpCodes.Ldarg_1);
-        il.Emit(OpCodes.Ldloc, locSc);
-        il.Emit(OpCodes.Callvirt, mGetTarget);
-        il.Emit(OpCodes.Call, mStrEq);
-        il.Emit(OpCodes.Brfalse_S, lblFalse);
-
-        il.Emit(OpCodes.Ldloc, locSc);
-        il.Emit(OpCodes.Ldfld, fOut);
-        il.Emit(OpCodes.Br_S, lblStore);
-
-        il.MarkLabel(lblFalse);
-        il.Emit(OpCodes.Ldloc, locSc);
-        il.Emit(OpCodes.Ldfld, fFalseOut);
-
-        il.MarkLabel(lblStore);
-        il.Emit(OpCodes.Stind_Ref);
-        il.Emit(OpCodes.Ldc_I4_1);
-        il.Emit(OpCodes.Ret);
-
-        il.MarkLabel(lblNotIn);
-        il.Emit(OpCodes.Ldarg_3);
-        il.Emit(OpCodes.Ldnull);
-        il.Emit(OpCodes.Stind_Ref);
-        il.Emit(OpCodes.Ldc_I4_0);
-        il.Emit(OpCodes.Ret);
-
-        return (SigCheckRecvDelegate)dm.CreateDelegate(typeof(SigCheckRecvDelegate));
-    }
-
 #if CLIENT
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool NeedsClientHullProjUpdate(Hull hull, bool isClientNet)
@@ -7562,17 +6188,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
                HullRemoteFireSources(hull) != null ||
                HullRemoteBackgroundSections(hull).Count > 0 ||
                getDecalCount(hull) > 0;
-    }
-
-    internal static bool CanFastWireRegister => canFastWireRegister;
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void RegisterWireSignalFast(Wire wire, Connection source, Color color, float nowUnpaused)
-    {
-        WireLastReceivedSignal(wire) = new Wire.VisualSignal(
-            nowUnpaused,
-            color,
-            ReferenceEquals(source, wire.Connections[0]) ? 1 : -1);
     }
 
     private static Color[] BuildSingleDigitWireColors()
@@ -7723,7 +6338,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         il.Emit(OpCodes.Ret);
         return (Action<T>)dm.CreateDelegate(typeof(Action<T>));
     }
-#endif
 
     private static Func<ItemContainer, int>? BuildGetContainerContainedVersion(FieldInfo containedItemsField)
     {
@@ -7746,98 +6360,7 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         il.Emit(OpCodes.Ret);
         return (Func<ItemContainer, int>)dm.CreateDelegate(typeof(Func<ItemContainer, int>));
     }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int TryParseSignalSlot(string connName) =>
-        connName == "signal_in1" ? 0 : connName == "signal_in2" ? 1 : -1;
-
-    private static bool TryParseGreaterFloat(string? s, out float value) =>
-        float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
-
-    private static Func<ItemComponent, TField>? BuildCompFieldGetter<TField>(Type compType, string fieldName)
-    {
-        FieldInfo? field = AccessTools.Field(compType, fieldName);
-        if (field == null || field.FieldType != typeof(TField)) { return null; }
-        ParameterExpression pComp = Expression.Parameter(typeof(ItemComponent), "c");
-        return Expression.Lambda<Func<ItemComponent, TField>>(
-            Expression.Field(Expression.Convert(pComp, compType), field), pComp).Compile();
-    }
-
-    private static Action<ItemComponent, TField>? BuildCompFieldSetter<TField>(Type compType, string fieldName)
-    {
-        FieldInfo? field = AccessTools.Field(compType, fieldName);
-        if (field == null || field.FieldType != typeof(TField)) { return null; }
-        ParameterExpression pComp = Expression.Parameter(typeof(ItemComponent), "c");
-        ParameterExpression pVal = Expression.Parameter(typeof(TField), "v");
-        return Expression.Lambda<Action<ItemComponent, TField>>(
-            Expression.Assign(Expression.Field(Expression.Convert(pComp, compType), field), pVal), pComp, pVal).Compile();
-    }
-
-    private static EqualsRecvDelegate? BuildEqualsRecvFast(Type eqT)
-    {
-        var getRecvSig = BuildCompFieldGetter<string[]>(eqT, "receivedSignal");
-        var getTimeSince = BuildCompFieldGetter<float[]>(eqT, "timeSinceReceived");
-        var getSenders = BuildCompFieldGetter<Character[]>(eqT, "signalSender");
-        if (getRecvSig == null || getTimeSince == null || getSenders == null) { return null; }
-
-        return (comp, signal, connName) =>
-        {
-            int slot = TryParseSignalSlot(connName);
-            if (slot >= 0)
-            {
-                getRecvSig(comp)[slot] = signal.value;
-                getTimeSince(comp)[slot] = 0.0f;
-                getSenders(comp)[slot] = signal.sender;
-                return RecvFastResult.HandledWake;
-            }
-            return connName == "set_output" || connName == "set_falseoutput"
-                ? RecvFastResult.Fallback
-                : RecvFastResult.Handled;
-        };
-    }
-
-    private static GreaterRecvDelegate? BuildGreaterRecvFast(Type grT, Type eqT)
-    {
-        var getRecvSig = BuildCompFieldGetter<string[]>(eqT, "receivedSignal");
-        var getTimeSince = BuildCompFieldGetter<float[]>(eqT, "timeSinceReceived");
-        var setRecv1 = BuildCompFieldSetter<float>(grT, "receivedValue1");
-        var setRecv2 = BuildCompFieldSetter<float>(grT, "receivedValue2");
-        if (getRecvSig == null || getTimeSince == null || setRecv1 == null || setRecv2 == null) { return null; }
-
-        return (comp, sigVal, connName) =>
-        {
-            int slot = TryParseSignalSlot(connName);
-            if (slot >= 0)
-            {
-                string[] recvSig = getRecvSig(comp);
-                string? prev = recvSig[slot];
-                if (prev == null || prev != sigVal)
-                {
-                    TryParseGreaterFloat(sigVal, out float parsed);
-                    if (slot == 0) { setRecv1(comp, parsed); }
-                    else { setRecv2(comp, parsed); }
-                    recvSig[slot] = sigVal!;
-                }
-                getTimeSince(comp)[slot] = 0.0f;
-                return RecvFastResult.HandledWake;
-            }
-            return connName == "set_output" || connName == "set_falseoutput"
-                ? RecvFastResult.Fallback
-                : RecvFastResult.Handled;
-        };
-    }
-
-    private static Action<ItemComponent>? BuildGreaterClearRecvCache(Type eqT)
-    {
-        var getRecvSig = BuildCompFieldGetter<string[]>(eqT, "receivedSignal");
-        if (getRecvSig == null) { return null; }
-        return comp =>
-        {
-            string[] arr = getRecvSig(comp);
-            arr[0] = null!;
-            arr[1] = null!;
-        };
-    }
+#endif
 
     private static Func<PropertyConditional, Identifier[]>? BuildExtractCondTags(FieldInfo attrTagsField)
     {
@@ -7952,7 +6475,7 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         var dm = new DynamicMethod(
             "BaroTurbo_Sparse_EqualsStepFast",
             typeof(bool),
-            new[] { typeof(ItemComponent), typeof(float), typeof(string).MakeByRefType(), typeof(Character).MakeByRefType(), typeof(bool).MakeByRefType() },
+            new[] { typeof(ItemComponent), typeof(float), typeof(string).MakeByRefType(), typeof(Character).MakeByRefType() },
             eqT,
             skipVisibility: true);
         ILGenerator il = dm.GetILGenerator();
@@ -8114,10 +6637,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         il.Emit(OpCodes.Ldloc, locSnd);
         il.Emit(OpCodes.Stind_Ref);
 
-        il.Emit(OpCodes.Ldarg_S, (byte)4);
-        il.Emit(OpCodes.Ldc_I4_0);
-        il.Emit(OpCodes.Stind_I1);
-
         il.Emit(OpCodes.Ldloc, locOut);
         il.Emit(OpCodes.Call, mStrIsNullOrEmpty);
         il.Emit(OpCodes.Ldc_I4_0);
@@ -8131,9 +6650,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         il.Emit(OpCodes.Ldarg_3);
         il.Emit(OpCodes.Ldnull);
         il.Emit(OpCodes.Stind_Ref);
-        il.Emit(OpCodes.Ldarg_S, (byte)4);
-        il.Emit(OpCodes.Ldc_I4_1);
-        il.Emit(OpCodes.Stind_I1);
         il.Emit(OpCodes.Ldc_I4_0);
         il.Emit(OpCodes.Ret);
 
@@ -8172,7 +6688,7 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         var dm = new DynamicMethod(
             "BaroTurbo_Sparse_GreaterStepFast",
             typeof(bool),
-            new[] { typeof(ItemComponent), typeof(float), typeof(string).MakeByRefType(), typeof(bool).MakeByRefType() },
+            new[] { typeof(ItemComponent), typeof(float), typeof(string).MakeByRefType() },
             grT,
             skipVisibility: true);
         ILGenerator il = dm.GetILGenerator();
@@ -8305,10 +6821,6 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         il.Emit(OpCodes.Ldloc, locOut);
         il.Emit(OpCodes.Stind_Ref);
 
-        il.Emit(OpCodes.Ldarg_3);
-        il.Emit(OpCodes.Ldc_I4_0);
-        il.Emit(OpCodes.Stind_I1);
-
         il.Emit(OpCodes.Ldloc, locOut);
         il.Emit(OpCodes.Call, mStrIsNullOrEmpty);
         il.Emit(OpCodes.Ldc_I4_0);
@@ -8319,142 +6831,10 @@ internal sealed partial class MapEntitySparseLoopOpt : ITurboModule
         il.Emit(OpCodes.Ldarg_2);
         il.Emit(OpCodes.Ldnull);
         il.Emit(OpCodes.Stind_Ref);
-        il.Emit(OpCodes.Ldarg_3);
-        il.Emit(OpCodes.Ldc_I4_1);
-        il.Emit(OpCodes.Stind_I1);
         il.Emit(OpCodes.Ldc_I4_0);
         il.Emit(OpCodes.Ret);
 
         return (GreaterStepDelegate)dm.CreateDelegate(typeof(GreaterStepDelegate));
-    }
-
-    private static MeleePreCheckDelegate? BuildMeleePreCheckFast(Type meleeT)
-    {
-        FieldInfo? fImpactQ = AccessTools.Field(meleeT, "impactQueue");
-        FieldInfo? fHitting = AccessTools.Field(meleeT, "hitting");
-        FieldInfo? fReloadTimer = AccessTools.Field(meleeT, "reloadTimer");
-        FieldInfo? fHitPos = AccessTools.Field(meleeT, "hitPos");
-        if (fImpactQ == null || fImpactQ.FieldType.IsValueType ||
-            fHitting == null || fHitting.FieldType != typeof(bool) ||
-            fReloadTimer == null || fReloadTimer.FieldType != typeof(float) ||
-            fHitPos == null || fHitPos.FieldType != typeof(float))
-        {
-            return null;
-        }
-        MethodInfo? qCount = AccessTools.PropertyGetter(fImpactQ.FieldType, "Count");
-        MethodInfo? qClear = AccessTools.Method(fImpactQ.FieldType, "Clear", Type.EmptyTypes);
-        if (qCount == null || qCount.ReturnType != typeof(int) || qClear == null)
-        {
-            return null;
-        }
-
-        var dm = new DynamicMethod(
-            "BaroTurbo_Sparse_MeleePreCheckFast",
-            typeof(int),
-            new[] { typeof(Holdable), typeof(float), typeof(bool), typeof(bool), typeof(bool) },
-            meleeT,
-            skipVisibility: true);
-        ILGenerator il = dm.GetILGenerator();
-
-        LocalBuilder locMw = il.DeclareLocal(meleeT);
-        LocalBuilder locRel = il.DeclareLocal(typeof(float));
-        Label lblBodyEnabled = il.DefineLabel();
-        Label lblIsHeld = il.DefineLabel();
-        Label lblFallback = il.DefineLabel();
-        Label lblRelOk = il.DefineLabel();
-
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Castclass, meleeT);
-        il.Emit(OpCodes.Stloc, locMw);
-
-        il.Emit(OpCodes.Ldarg_2);
-        il.Emit(OpCodes.Brtrue_S, lblBodyEnabled);
-        il.Emit(OpCodes.Ldloc, locMw);
-        il.Emit(OpCodes.Ldfld, fImpactQ);
-        il.Emit(OpCodes.Callvirt, qClear);
-        il.Emit(OpCodes.Ldc_I4_1);
-        il.Emit(OpCodes.Ret);
-
-        il.MarkLabel(lblBodyEnabled);
-        il.Emit(OpCodes.Ldarg_3);
-        il.Emit(OpCodes.Brtrue_S, lblIsHeld);
-        il.Emit(OpCodes.Br_S, lblFallback);
-
-        il.MarkLabel(lblIsHeld);
-        il.Emit(OpCodes.Ldarg_S, (byte)4);
-        il.Emit(OpCodes.Brtrue_S, lblFallback);
-
-        il.Emit(OpCodes.Ldloc, locMw);
-        il.Emit(OpCodes.Ldfld, fHitting);
-        il.Emit(OpCodes.Brtrue_S, lblFallback);
-
-        il.Emit(OpCodes.Ldloc, locMw);
-        il.Emit(OpCodes.Ldfld, fImpactQ);
-        il.Emit(OpCodes.Callvirt, qCount);
-        il.Emit(OpCodes.Brtrue_S, lblFallback);
-
-        il.Emit(OpCodes.Ldloc, locMw);
-        il.Emit(OpCodes.Ldfld, fReloadTimer);
-        il.Emit(OpCodes.Ldarg_1);
-        il.Emit(OpCodes.Sub);
-        il.Emit(OpCodes.Stloc, locRel);
-        il.Emit(OpCodes.Ldloc, locRel);
-        il.Emit(OpCodes.Ldc_R4, 0.0f);
-        il.Emit(OpCodes.Bge_Un_S, lblRelOk);
-        il.Emit(OpCodes.Ldc_R4, 0.0f);
-        il.Emit(OpCodes.Stloc, locRel);
-        il.MarkLabel(lblRelOk);
-
-        il.Emit(OpCodes.Ldloc, locMw);
-        il.Emit(OpCodes.Ldloc, locRel);
-        il.Emit(OpCodes.Stfld, fReloadTimer);
-
-        il.Emit(OpCodes.Ldloc, locMw);
-        il.Emit(OpCodes.Ldc_R4, 0.0f);
-        il.Emit(OpCodes.Stfld, fHitPos);
-
-        il.Emit(OpCodes.Ldc_I4_2);
-        il.Emit(OpCodes.Ret);
-
-        il.MarkLabel(lblFallback);
-        il.Emit(OpCodes.Ldc_I4_0);
-        il.Emit(OpCodes.Ret);
-
-        return (MeleePreCheckDelegate)dm.CreateDelegate(typeof(MeleePreCheckDelegate));
-    }
-
-    private static void BindTurretChargingStateAccessors()
-    {
-        FieldInfo? fState = AccessTools.Field(typeof(Turret), "currentChargingState");
-        if (fState == null || !fState.FieldType.IsEnum || Enum.GetUnderlyingType(fState.FieldType) != typeof(int))
-        {
-            return;
-        }
-
-        var dmGet = new DynamicMethod(
-            "BaroTurbo_Sparse_TurretGetChargingState",
-            typeof(int),
-            new[] { typeof(Turret) },
-            typeof(Turret),
-            skipVisibility: true);
-        ILGenerator ilGet = dmGet.GetILGenerator();
-        ilGet.Emit(OpCodes.Ldarg_0);
-        ilGet.Emit(OpCodes.Ldfld, fState);
-        ilGet.Emit(OpCodes.Ret);
-        turretGetChargingState = (Func<Turret, int>)dmGet.CreateDelegate(typeof(Func<Turret, int>));
-
-        var dmSet = new DynamicMethod(
-            "BaroTurbo_Sparse_TurretSetChargingState",
-            typeof(void),
-            new[] { typeof(Turret), typeof(int) },
-            typeof(Turret),
-            skipVisibility: true);
-        ILGenerator ilSet = dmSet.GetILGenerator();
-        ilSet.Emit(OpCodes.Ldarg_0);
-        ilSet.Emit(OpCodes.Ldarg_1);
-        ilSet.Emit(OpCodes.Stfld, fState);
-        ilSet.Emit(OpCodes.Ret);
-        turretSetChargingState = (Action<Turret, int>)dmSet.CreateDelegate(typeof(Action<Turret, int>));
     }
 
     private static void BindSteerTransducerAccessors()

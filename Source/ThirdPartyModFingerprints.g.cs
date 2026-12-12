@@ -31,8 +31,6 @@ internal static class ThirdPartyModFingerprints
         ["NotDeadYet::FilterHealthBar"] = new[] { 0x17AC4769773BE001UL },
         ["NotDeadYet::WorldHudTranspiler"] = new[] { 0x7B337992A59C0F45UL },
         ["PatchSafety::Neurotrauma.ProstheticSlotPatch.DrawSlot_Postfix"] = new[] { 0x4EB8685A3E5DE6BBUL, 0xC15645E2ED32426BUL },
-        ["PatchSafety::Neurotrauma.SurgeryTableController_Update_Postfix"] = new[] { 0x257DCEE0DA7BAA55UL, 0xD029EC06F2B03AD3UL },
-        ["PatchSafety::Neurotrauma.SurgeryTableController_Update_Prefix"] = new[] { 0x598275C77AEA82DAUL, 0x8D6C7695E9AC9648UL },
         ["PatchSafety::RadioSelf.LightFinalizer"] = new[] { 0xDDA22B689E8A04ACUL },
         ["PatchSafety::RadioSelf.LightPrefix"] = new[] { 0x25826F282DBBC00BUL },
         ["PatchSafety::SoundproofWalls.Plugin.SPW_Draw_Postfix"] = new[] { 0x483BCA461F5AD128UL },

@@ -210,23 +210,6 @@ internal sealed class NetworkingOpt : ITurboModule
 
     [ThreadStatic] private static Segment<ServerNetSegment>[]? tlsServerSegments;
     [ThreadStatic] private static PooledSegmentReadMsg? tlsServerSegMsg;
-#elif SERVER
-    private const int PosPrioFairnessInterval = 3;
-    private const int PosPrioFairnessBatchSize = 2;
-
-    private sealed class PosQueueFairnessState
-    {
-        public readonly Dictionary<Entity, float> PrevRestLastSent = new();
-        public int StarveStreak;
-    }
-
-    private static bool clientWriteIngameTranspilerApplied;
-    private static readonly HashSet<Entity> posPrioSeen = new(128);
-    private static readonly List<Entity> posPrioSubs = new(4);
-    private static readonly List<Entity> posPrioPlayers = new(16);
-    private static readonly List<Entity> posPrioRest = new(128);
-    private static readonly List<Entity> posPrioPromoted = new(PosPrioFairnessBatchSize);
-    private static ConditionalWeakTable<Queue<Entity>, PosQueueFairnessState>? posPrioFairness;
 #endif
 
     private static bool ensureBufTranspilerApplied;
@@ -283,8 +266,6 @@ internal sealed class NetworkingOpt : ITurboModule
     internal static long FastCampaignFlagWrites;
     internal static long FastLobbyToggleSkips;
     internal static long FastReadIngameUpdates;
-#elif SERVER
-    internal static long FastPosUpdateReorders;
 #endif
 
     public string Name => "NetworkingOpt";
@@ -865,24 +846,6 @@ internal sealed class NetworkingOpt : ITurboModule
                     }
                 }
             }
-#elif SERVER
-            {
-                MethodInfo? mClientWriteIngame = typeof(GameServer).GetMethod(
-                    "ClientWriteIngame",
-                    BindingFlags.NonPublic | BindingFlags.Instance,
-                    null,
-                    new[] { typeof(Client) },
-                    null);
-                if (mClientWriteIngame != null && HasNoExternalTranspilers(mClientWriteIngame))
-                {
-                    clientWriteIngameTranspilerApplied = false;
-                    harmony.Patch(mClientWriteIngame, transpiler: new HarmonyMethod(typeof(NetworkingOpt), nameof(Transpile_GameServer_ClientWriteIngame)));
-                    if (clientWriteIngameTranspilerApplied)
-                    {
-                        count++;
-                    }
-                }
-            }
 #endif
         }
         catch (Exception ex)
@@ -1052,15 +1015,6 @@ internal sealed class NetworkingOpt : ITurboModule
         tlsServerSegments = null;
         tlsServerSegMsg?.Clear();
         tlsServerSegMsg = null;
-#elif SERVER
-        clientWriteIngameTranspilerApplied = false;
-        posPrioSeen.Clear();
-        posPrioSubs.Clear();
-        posPrioPlayers.Clear();
-        posPrioRest.Clear();
-        posPrioPromoted.Clear();
-        posPrioFairness?.Clear();
-        posPrioFairness = null;
 #endif
     }
 
@@ -1081,8 +1035,6 @@ internal sealed class NetworkingOpt : ITurboModule
         Interlocked.Exchange(ref FastCampaignFlagWrites, 0);
         Interlocked.Exchange(ref FastLobbyToggleSkips, 0);
         Interlocked.Exchange(ref FastReadIngameUpdates, 0);
-#elif SERVER
-        Interlocked.Exchange(ref FastPosUpdateReorders, 0);
 #endif
     }
 
@@ -1099,14 +1051,6 @@ internal sealed class NetworkingOpt : ITurboModule
             afflictionByUintId = null;
             cachedAfflictionPrefabCount = -1;
         }
-#elif SERVER
-        posPrioSeen.Clear();
-        posPrioSubs.Clear();
-        posPrioPlayers.Clear();
-        posPrioRest.Clear();
-        posPrioPromoted.Clear();
-        posPrioFairness?.Clear();
-        posPrioFairness = null;
 #endif
     }
 
@@ -1115,7 +1059,7 @@ internal sealed class NetworkingOpt : ITurboModule
 #if CLIENT
         return $"structs={CompiledStructTypes}, bfW={FastBitFieldWrites:N0}, bfR={FastBitFieldReads:N0}, segBfR={FastSegmentBitFieldReads:N0}, rom={FastReadOnlyMsgInits:N0}, deflate={FastDeflateOps:N0}, strW={FastWriteStrings:N0}, serProp={FastSerializablePropLookups:N0}, p2pFwd={FastP2PForwards:N0}, affLookup={FastAfflictionLookups:N0}, chHealth={FastClientHealthOps:N0}, campFlags={FastCampaignFlagWrites:N0}, lobbyToggleSkip={FastLobbyToggleSkips:N0}, readIngameFast={FastReadIngameUpdates:N0}";
 #else
-        return $"structs={CompiledStructTypes}, bfW={FastBitFieldWrites:N0}, bfR={FastBitFieldReads:N0}, segBfR={FastSegmentBitFieldReads:N0}, rom={FastReadOnlyMsgInits:N0}, deflate={FastDeflateOps:N0}, strW={FastWriteStrings:N0}, serProp={FastSerializablePropLookups:N0}, posPrio={FastPosUpdateReorders:N0} (cwiT={clientWriteIngameTranspilerApplied})";
+        return $"structs={CompiledStructTypes}, bfW={FastBitFieldWrites:N0}, bfR={FastBitFieldReads:N0}, segBfR={FastSegmentBitFieldReads:N0}, rom={FastReadOnlyMsgInits:N0}, deflate={FastDeflateOps:N0}, strW={FastWriteStrings:N0}, serProp={FastSerializablePropLookups:N0}";
 #endif
     }
 
@@ -5893,308 +5837,6 @@ internal sealed class NetworkingOpt : ITurboModule
         }
 
         campaignClientReadTranspilerApplied = false;
-        return instructions;
-    }
-#elif SERVER
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsNonFlaggedClientCharacter(Character ch, IReadOnlyList<Client> clients)
-    {
-        for (int i = 0; i < clients.Count; i++)
-        {
-            if (ReferenceEquals(clients[i].Character, ch))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsNearbyPlayerCharacter(bool hasViewPos, Vector2 viewPos, Vector2? secondaryViewPos, Character ch, float nearbyDistSqr)
-    {
-        if (!hasViewPos) { return false; }
-        Vector2 chPos = ch.WorldPosition;
-        if (Vector2.DistanceSquared(viewPos, chPos) <= nearbyDistSqr)
-        {
-            return true;
-        }
-        if (secondaryViewPos.HasValue && Vector2.DistanceSquared(secondaryViewPos.Value, chPos) <= nearbyDistSqr)
-        {
-            return true;
-        }
-        Entity? chViewTarget = ch.ViewTarget;
-        if (chViewTarget != null && chViewTarget != ch)
-        {
-            Vector2 vtPos = chViewTarget.WorldPosition;
-            if (Vector2.DistanceSquared(viewPos, vtPos) <= nearbyDistSqr)
-            {
-                return true;
-            }
-            if (secondaryViewPos.HasValue && Vector2.DistanceSquared(secondaryViewPos.Value, vtPos) <= nearbyDistSqr)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static float GetLastSentStamp(Dictionary<Entity, float>? map, Entity entity)
-    {
-        return map != null && map.TryGetValue(entity, out float ts) ? ts : float.NaN;
-    }
-
-    private static bool IsSameLastSentStamp(float a, float b)
-    {
-        return (float.IsNaN(a) && float.IsNaN(b)) || a == b;
-    }
-
-    private static bool IsCarriedOverUnsent(
-        PosQueueFairnessState fairness,
-        Dictionary<Entity, float>? positionUpdateLastSent,
-        Entity entity)
-    {
-        if (!fairness.PrevRestLastSent.TryGetValue(entity, out float prevTs))
-        {
-            return false;
-        }
-        return positionUpdateLastSent == null
-            || IsSameLastSentStamp(prevTs, GetLastSentStamp(positionUpdateLastSent, entity));
-    }
-
-    private static void ResetPosPrioFairness(Queue<Entity> queue)
-    {
-        if (posPrioFairness != null && posPrioFairness.TryGetValue(queue, out PosQueueFairnessState? state))
-        {
-            state.PrevRestLastSent.Clear();
-            state.StarveStreak = 0;
-        }
-    }
-
-    internal static void ReorderPendingPositionUpdates(
-        Queue<Entity> queue,
-        Character? selfChar,
-        Vector2 viewPos,
-        bool hasViewPos,
-        Vector2? secondaryViewPos,
-        float nearbyDistSqr,
-        IReadOnlyList<Client>? connectedClients,
-        Dictionary<Entity, float>? positionUpdateLastSent = null)
-    {
-        if (queue.Count <= 1)
-        {
-            ResetPosPrioFairness(queue);
-            return;
-        }
-
-        bool anyNonFlaggedClientChar = false;
-        if (connectedClients != null)
-        {
-            for (int i = 0; i < connectedClients.Count; i++)
-            {
-                Character? cc = connectedClients[i].Character;
-                if (cc != null && !ReferenceEquals(cc, selfChar) && !cc.IsPlayer)
-                {
-                    anyNonFlaggedClientChar = true;
-                    break;
-                }
-            }
-        }
-
-        Entity? selfEntity = null;
-        posPrioSeen.Clear();
-        posPrioSubs.Clear();
-        posPrioPlayers.Clear();
-        posPrioRest.Clear();
-        posPrioPromoted.Clear();
-
-        try
-        {
-            while (queue.Count > 0)
-            {
-                Entity? entity = queue.Dequeue();
-                if (entity == null || !posPrioSeen.Add(entity)) { continue; }
-
-                if (selfChar != null && ReferenceEquals(entity, selfChar))
-                {
-                    selfEntity = entity;
-                }
-                else if (entity is Submarine)
-                {
-                    posPrioSubs.Add(entity);
-                }
-                else if (entity is Character ch
-                    && (ch.IsPlayer || (anyNonFlaggedClientChar && IsNonFlaggedClientCharacter(ch, connectedClients!)))
-                    && IsNearbyPlayerCharacter(hasViewPos, viewPos, secondaryViewPos, ch, nearbyDistSqr))
-                {
-                    posPrioPlayers.Add(entity);
-                }
-                else
-                {
-                    posPrioRest.Add(entity);
-                }
-            }
-
-            PosQueueFairnessState fairness = (posPrioFairness ??= new ConditionalWeakTable<Queue<Entity>, PosQueueFairnessState>()).GetOrCreateValue(queue);
-            if (posPrioRest.Count == 0)
-            {
-                fairness.PrevRestLastSent.Clear();
-                fairness.StarveStreak = 0;
-            }
-            else
-            {
-                bool anyCarriedOver = false;
-                if (fairness.PrevRestLastSent.Count > 0)
-                {
-                    for (int i = 0; i < posPrioRest.Count; i++)
-                    {
-                        if (IsCarriedOverUnsent(fairness, positionUpdateLastSent, posPrioRest[i]))
-                        {
-                            anyCarriedOver = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (anyCarriedOver)
-                {
-                    fairness.StarveStreak++;
-                }
-                else
-                {
-                    fairness.StarveStreak = 0;
-                }
-
-                if (fairness.StarveStreak >= PosPrioFairnessInterval)
-                {
-                    for (int i = 0; i < posPrioRest.Count && posPrioPromoted.Count < PosPrioFairnessBatchSize; i++)
-                    {
-                        Entity restEntity = posPrioRest[i];
-                        if (IsCarriedOverUnsent(fairness, positionUpdateLastSent, restEntity))
-                        {
-                            posPrioPromoted.Add(restEntity);
-                        }
-                    }
-                    fairness.StarveStreak = 0;
-                }
-            }
-
-            for (int i = 0; i < posPrioPromoted.Count; i++)
-            {
-                queue.Enqueue(posPrioPromoted[i]);
-            }
-            if (selfEntity != null)
-            {
-                queue.Enqueue(selfEntity);
-            }
-            for (int i = 0; i < posPrioSubs.Count; i++)
-            {
-                queue.Enqueue(posPrioSubs[i]);
-            }
-            for (int i = 0; i < posPrioPlayers.Count; i++)
-            {
-                queue.Enqueue(posPrioPlayers[i]);
-            }
-
-            fairness.PrevRestLastSent.Clear();
-            for (int i = 0; i < posPrioRest.Count; i++)
-            {
-                Entity restEntity = posPrioRest[i];
-                if (posPrioPromoted.Count > 0 && posPrioPromoted.Contains(restEntity))
-                {
-                    continue;
-                }
-                queue.Enqueue(restEntity);
-                fairness.PrevRestLastSent[restEntity] = GetLastSentStamp(positionUpdateLastSent, restEntity);
-            }
-        }
-        finally
-        {
-            posPrioSeen.Clear();
-            posPrioSubs.Clear();
-            posPrioPlayers.Clear();
-            posPrioRest.Clear();
-            posPrioPromoted.Clear();
-        }
-    }
-
-    public static void PrioritizePendingPositionUpdates(Client? c)
-    {
-        if (c == null) { return; }
-        Queue<Entity>? queue = c.PendingPositionUpdates;
-        if (queue == null) { return; }
-        if (c.NeedsMidRoundSync || queue.Count <= 1)
-        {
-            ResetPosPrioFairness(queue);
-            return;
-        }
-
-        Character? selfChar = c.Character;
-        Vector2? spectatePos = c.SpectatePos;
-        bool hasViewPos = spectatePos.HasValue || selfChar != null;
-        Vector2 viewPos = spectatePos ?? (selfChar != null ? selfChar.WorldPosition : Vector2.Zero);
-        Vector2? secondaryViewPos = (!spectatePos.HasValue && selfChar?.ViewTarget != null && selfChar.ViewTarget != selfChar)
-            ? selfChar.ViewTarget.WorldPosition
-            : null;
-
-        float nearbyDist = Math.Max(NetConfig.HighPrioCharacterPositionUpdateDistance * 2.5f, 2500.0f);
-        ReorderPendingPositionUpdates(
-            queue,
-            selfChar,
-            viewPos,
-            hasViewPos,
-            secondaryViewPos,
-            nearbyDist * nearbyDist,
-            GameMain.Server?.ConnectedClients,
-            c.PositionUpdateLastSent);
-        FastPosUpdateReorders++;
-    }
-
-    private static IEnumerable<CodeInstruction> Transpile_GameServer_ClientWriteIngame(
-        IEnumerable<CodeInstruction> instructions)
-    {
-        MethodInfo? mBehind = typeof(ServerEntityEventManager).GetMethod(
-            nameof(ServerEntityEventManager.HowManySecondsClientIsBehind),
-            BindingFlags.Public | BindingFlags.Instance,
-            null,
-            new[] { typeof(Client) },
-            null);
-        MethodInfo? mPrioritize = typeof(NetworkingOpt).GetMethod(
-            nameof(PrioritizePendingPositionUpdates),
-            BindingFlags.Public | BindingFlags.Static,
-            null,
-            new[] { typeof(Client) },
-            null);
-        if (mBehind == null || mPrioritize == null)
-        {
-            clientWriteIngameTranspilerApplied = false;
-            return instructions;
-        }
-
-        var list = new List<CodeInstruction>(instructions);
-        for (int i = 1; i < list.Count - 2; i++)
-        {
-            if (list[i].opcode != OpCodes.Callvirt || !Equals(list[i].operand, mBehind)) { continue; }
-            if (list[i - 1].opcode != OpCodes.Ldarg_1) { continue; }
-            if (!list[i + 1].IsStloc()) { continue; }
-            if (list[i + 2].opcode != OpCodes.Br && list[i + 2].opcode != OpCodes.Br_S) { continue; }
-
-            var ldClient = new CodeInstruction(OpCodes.Ldarg_1);
-            if (list[i + 2].labels.Count > 0)
-            {
-                ldClient.labels.AddRange(list[i + 2].labels);
-                list[i + 2].labels.Clear();
-            }
-
-            list.InsertRange(i + 2, new[]
-            {
-                ldClient,
-                new CodeInstruction(OpCodes.Call, mPrioritize),
-            });
-            clientWriteIngameTranspilerApplied = true;
-            return list;
-        }
-
-        clientWriteIngameTranspilerApplied = false;
         return instructions;
     }
 #endif

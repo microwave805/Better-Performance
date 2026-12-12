@@ -77,11 +77,45 @@ internal static class VanillaMethodFingerprintGuard
         return hash;
     }
 
+    private static bool VerifyTargetMethodHash(
+        MethodBase target,
+        IReadOnlyDictionary<string, ulong> expectedHashes,
+        out string? mismatchDetail)
+    {
+        mismatchDetail = null;
+        string key = GetMethodKey(target);
+        if (!expectedHashes.TryGetValue(key, out ulong expected))
+        {
+            mismatchDetail = $"{key} (missing baseline hash)";
+            return false;
+        }
+
+        ulong actual;
+        try
+        {
+            actual = ComputeNormalizedIlHash(target);
+        }
+        catch (Exception ex)
+        {
+            mismatchDetail = $"{key} (IL read failed: {ex.GetType().Name})";
+            return false;
+        }
+
+        if (actual != expected)
+        {
+            mismatchDetail = $"{key} (expected 0x{expected:X16}, got 0x{actual:X16})";
+            return false;
+        }
+
+        return true;
+    }
+
     internal static bool VerifyOwnerPrefixFingerprints(
         Harmony harmony,
         Type ownerType,
         IReadOnlyDictionary<string, ulong> expectedHashes,
-        out string? mismatchDetail)
+        out string? mismatchDetail,
+        IEnumerable<MethodBase>? extraTargets = null)
     {
         mismatchDetail = null;
 
@@ -107,28 +141,25 @@ internal static class VanillaMethodFingerprintGuard
             }
             if (!hasBoolPrefixFromOwner) { continue; }
 
-            string key = GetMethodKey(target);
-            if (!expectedHashes.TryGetValue(key, out ulong expected))
+            if (!VerifyTargetMethodHash(target, expectedHashes, out mismatchDetail))
             {
-                mismatchDetail = $"{key} (missing baseline hash)";
                 return false;
             }
+        }
 
-            ulong actual;
-            try
+        if (extraTargets != null)
+        {
+            foreach (MethodBase target in extraTargets)
             {
-                actual = ComputeNormalizedIlHash(target);
-            }
-            catch (Exception ex)
-            {
-                mismatchDetail = $"{key} (IL read failed: {ex.GetType().Name})";
-                return false;
-            }
+                if (target == null || !IsGuardedAssembly(target.DeclaringType?.Assembly))
+                {
+                    continue;
+                }
 
-            if (actual != expected)
-            {
-                mismatchDetail = $"{key} (expected 0x{expected:X16}, got 0x{actual:X16})";
-                return false;
+                if (!VerifyTargetMethodHash(target, expectedHashes, out mismatchDetail))
+                {
+                    return false;
+                }
             }
         }
 
@@ -190,6 +221,21 @@ internal static class VanillaMethodFingerprintGuard
                 result[key] = ComputeNormalizedIlHash(target);
             }
         }
+
+        foreach (MethodBase target in BaroTurboPlugin.CollectExtraFingerprintedMethods())
+        {
+            if (target == null || !IsGuardedAssembly(target.DeclaringType?.Assembly))
+            {
+                continue;
+            }
+
+            string key = GetMethodKey(target);
+            if (!result.ContainsKey(key))
+            {
+                result[key] = ComputeNormalizedIlHash(target);
+            }
+        }
+
         return result;
     }
 

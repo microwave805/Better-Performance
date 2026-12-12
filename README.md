@@ -6,50 +6,35 @@ Performance optimization plugin for Barotrauma (Windows, Linux, and Server).
 
 ## Requirements
 
-Install these dependencies before you build the plugin:
-
 - .NET 8 SDK
-- Barotrauma `1.15.38.1` (Windows or Linux)
 
 ## Build
 
-Run the commands below from the repository root.
+Run these commands from the repository root on Windows or Linux.
 
-### Windows client
+### All targets
 
-The Windows client project references Barotrauma assemblies at `C:\Program Files (x86)\Steam\steamapps\common\Barotrauma`. Run this command to build the Windows client assembly:
-
-```powershell
-dotnet build BetterPerformance.Client.csproj -c Release
-```
-
-The build writes `bin/Client/BetterPerformance.Client.dll`.
-
-### Linux client
-
-On Linux, the project reads Barotrauma assemblies from `$HOME/.local/share/Steam/steamapps/common/Barotrauma` by default. Pass `-p:BarotraumaLinuxDir=...` if your install lives in a different folder. Run this command to build the Linux client assembly:
+Build the Windows client, Linux client, and dedicated server assemblies together:
 
 ```bash
-dotnet build BetterPerformance.Client.Linux.csproj -c Release
+dotnet build BetterPerformance.sln -c Release
 ```
 
-The build writes `bin/Linux/Client/BetterPerformance.Client.dll`.
+### Individual targets
 
-### Dedicated server (Windows and Linux)
+Build one target at a time if you do not need all three:
 
-Run this command on Windows to build the server assembly:
-
-```powershell
+```bash
+dotnet build BetterPerformance.Client.csproj -c Release
+dotnet build BetterPerformance.Client.Linux.csproj -c Release
 dotnet build BetterPerformance.Server.csproj -c Release
 ```
 
-Pass your Barotrauma install directory when you build on Linux:
+The builds write three assemblies:
 
-```bash
-dotnet build BetterPerformance.Server.csproj -c Release -p:BarotraumaDir="$HOME/.local/share/Steam/steamapps/common/Barotrauma"
-```
-
-The build writes `bin/Server/BetterPerformance.Server.dll`.
+- `bin/Client/BetterPerformance.Client.dll` for the Windows client.
+- `bin/Linux/Client/BetterPerformance.Client.dll` for the Linux client.
+- `bin/Server/BetterPerformance.Server.dll` for Windows and Linux dedicated servers.
 
 ## Install
 
@@ -66,5 +51,5 @@ LocalMods/Better Performance/
 	bin/Server/BetterPerformance.Server.dll
 ```
 
-4. Launch Barotrauma, open **Settings** and **Mods**, enable **Better Performance**, and approve the C# plugin prompt.
+4. Launch Barotrauma, open **Mods**, enable **Better Performance**, and approve the C# plugin prompt.
 5. Open settings during play from the **ESC** menu (**Better Performance**) or run `betterperf help` in the `F3` console.
