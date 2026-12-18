@@ -72,7 +72,69 @@ internal static class ClientPauseMenuSettingsUi
     internal static void OnUnpatched()
     {
         ReleaseSession(removeInjectedButton: true);
+        if (GUI.PauseMenu is { } pauseMenu)
+        {
+            CleanupLeftoverComponents(pauseMenu);
+        }
         patched = false;
+    }
+
+    private static void CleanupLeftoverComponents(GUIFrame pauseMenu)
+    {
+        List<GUIComponent>? toDetach = null;
+        foreach (GUIComponent? child in pauseMenu.GetAllChildren())
+        {
+            if (child?.UserData is string tag &&
+                (string.Equals(tag, SettingsOverlayTag, StringComparison.Ordinal) ||
+                 string.Equals(tag, PauseButtonTag, StringComparison.Ordinal)))
+            {
+                toDetach ??= new List<GUIComponent>();
+                toDetach.Add(child);
+            }
+        }
+
+        if (toDetach == null) { return; }
+
+        for (int i = 0; i < toDetach.Count; i++)
+        {
+            GUIComponent comp = toDetach[i];
+            ClearCallbacksRecursive(comp);
+            GUIComponent? parent = comp.Parent;
+            comp.RectTransform.Parent = null;
+            if (parent is GUILayoutGroup layoutGroup)
+            {
+                layoutGroup.Recalculate();
+            }
+        }
+    }
+
+    private static void ClearCallbacksRecursive(GUIComponent root)
+    {
+        ClearComponentCallbacks(root);
+        foreach (GUIComponent child in root.GetAllChildren())
+        {
+            ClearComponentCallbacks(child);
+        }
+    }
+
+    private static void ClearComponentCallbacks(GUIComponent comp)
+    {
+        switch (comp)
+        {
+            case GUIButton btn:
+                btn.OnClicked = null;
+                break;
+            case GUITickBox tb:
+                tb.OnSelected = null;
+                break;
+            case GUIDropDown dd:
+                dd.AfterSelected = null;
+                break;
+            case GUINumberInput ni:
+                ni.OnValueEntered = null;
+                ni.OnValueChanged = null;
+                break;
+        }
     }
 
     internal static bool HandleEscapeKey()
@@ -312,6 +374,20 @@ internal static class ClientPauseMenuSettingsUi
 
             if (panel != null)
             {
+                ControlsWidgets controls = panel.Controls;
+                StatusWidgets status = panel.Status;
+                controls.OptimizationsTickBox.OnSelected = null;
+                controls.ThirdPartyModsTickBox.OnSelected = null;
+                controls.HudCacheTickBox.OnSelected = null;
+                controls.FrameLimitDropDown.AfterSelected = null;
+                controls.CustomFpsInput.OnValueEntered = null;
+                controls.CustomFpsInput.OnValueChanged = null;
+                status.RunProfileButton.OnClicked = null;
+                status.PrintStatusButton.OnClicked = null;
+                status.ResetDefaultsButton.OnClicked = null;
+                status.ForceEnableButton.OnClicked = null;
+                panel.CloseButton.OnClicked = null;
+
                 panel.Overlay.Visible = false;
                 if (panel.Overlay.Parent != null)
                 {
@@ -322,15 +398,12 @@ internal static class ClientPauseMenuSettingsUi
             lastShowForce = null;
 
             pauseMenuInner.Visible = true;
+            pauseButton.OnClicked = null;
 
-            if (removeInjectedButton)
+            if (removeInjectedButton && pauseButton.Parent != null)
             {
-                pauseButton.OnClicked = null;
-                if (pauseButton.Parent != null)
-                {
-                    pauseButton.RectTransform.Parent = null;
-                    buttonContainer.Recalculate();
-                }
+                pauseButton.RectTransform.Parent = null;
+                buttonContainer.Recalculate();
             }
         }
 
@@ -450,9 +523,9 @@ internal static class ClientPauseMenuSettingsUi
             BuildHeader(rootLayout);
             ControlsWidgets controls = BuildControlsCard(rootLayout);
             StatusWidgets status = BuildStatusCard(rootLayout);
-            BuildFooter(rootLayout);
+            GUIButton closeButton = BuildFooter(rootLayout);
 
-            return new PanelWidgets(overlay, controls, status);
+            return new PanelWidgets(overlay, controls, status, closeButton);
         }
 
         private static void BuildHeader(GUILayoutGroup rootLayout)
@@ -689,7 +762,7 @@ internal static class ClientPauseMenuSettingsUi
             return new StatusWidgets(statusText, toolsRow, runProfileBtn, printStatusBtn, resetBtn, forceBtn);
         }
 
-        private void BuildFooter(GUILayoutGroup rootLayout)
+        private GUIButton BuildFooter(GUILayoutGroup rootLayout)
         {
             var closeBtn = new GUIButton(
                 new RectTransform(new Vector2(1.0f, 0.08f), rootLayout.RectTransform),
@@ -707,6 +780,8 @@ internal static class ClientPauseMenuSettingsUi
             {
                 closeBtn.TextBlock.AutoScaleHorizontal = true;
             }
+
+            return closeBtn;
         }
 
         private void ApplyCustomFpsInput(GUINumberInput input)
@@ -897,7 +972,8 @@ internal static class ClientPauseMenuSettingsUi
         private sealed record PanelWidgets(
             GUIFrame Overlay,
             ControlsWidgets Controls,
-            StatusWidgets Status);
+            StatusWidgets Status,
+            GUIButton CloseButton);
     }
 }
 #endif

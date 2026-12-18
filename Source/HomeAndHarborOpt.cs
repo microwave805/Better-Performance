@@ -9,7 +9,6 @@ using Barotrauma;
 using Barotrauma.Items.Components;
 using Barotrauma.Plugins;
 using HarmonyLib;
-using MonoMod.RuntimeDetour;
 
 namespace BaroTurbo;
 
@@ -24,7 +23,6 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
     private static readonly Identifier RanchingFenceId = "ranchingfence".ToIdentifier();
     private static readonly object bindLock = new();
     private static readonly ConditionalWeakTable<Assembly, object> unloadedDlcAssemblies = new();
-    private static readonly ConditionalWeakTable<AssemblyLoadContext, object> subscribedAlcs = new();
     private static readonly object unloadedMarker = new();
     private static volatile bool enabled;
     private static int tickProbeCounter;
@@ -36,117 +34,56 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
     internal static long OffscreenUiSkips;
     internal static long CreatureUpdateFastHits;
 
-    private readonly struct ImmArrOps<TArr, TElem>
+    private sealed class CreatureHelper
     {
-        public readonly Func<TArr, bool> IsDef =
-            BindCall<Func<TArr, bool>>(typeof(TArr).GetProperty("IsDefault")!.GetGetMethod()!);
-        public readonly Func<TArr, int> Len =
-            BindCall<Func<TArr, int>>(typeof(TArr).GetProperty("Length")!.GetGetMethod()!);
-        public readonly Func<TArr, int, TElem> Get =
-            BindCall<Func<TArr, int, TElem>>(typeof(TArr).GetMethod("get_Item", new[] { typeof(int) })!);
+        private readonly Func<ItemComponent, double> getRefresh;
+        private readonly Action<ItemComponent, double> setRefresh;
+        private readonly Func<ItemComponent, float> getFeed;
+        private readonly Action<ItemComponent, float> setFeed;
+        private readonly Action<ItemComponent, float> updateCreatures;
+        private readonly Func<ItemComponent, List<Character>> getNewList;
+        private readonly Func<ItemComponent, List<Character>> getInPen;
+        private readonly Func<ItemComponent, List<Item>> getFences;
+        private readonly Func<ItemComponent, IEnumerable<Character>> getCreaturesInPen;
+        private readonly Action<ItemComponent, IEnumerable<Character>> refreshRg;
+        private readonly Func<ItemComponent, int> getLastStep;
+        private readonly Action<ItemComponent, int> setLastStep;
+        private readonly Action<ItemComponent, int> checkWorldSteps;
+        private readonly Action<ItemComponent> feedCreatures;
+        private readonly Action<ItemComponent, bool> setRgActive;
 
-        public ImmArrOps() { }
-    }
-
-    private sealed class CiComparer<TCi, TProdArr, TProd, TReqArr, TReq> : IEqualityComparer<TCi>
-        where TCi : struct
-        where TProd : struct, IEquatable<TProd>
-        where TReq : struct, IEquatable<TReq>
-    {
-        private readonly Func<TCi, Identifier> getRes = FieldGet<TCi, Identifier>("ResourceIdentifier");
-        private readonly Func<TCi, Identifier> getOut = FieldGet<TCi, Identifier>("OutputResource");
-        private readonly Func<TCi, bool> getEn = FieldGet<TCi, bool>("EnabledByDefault");
-        private readonly Func<TCi, TProdArr> getCons = FieldGet<TCi, TProdArr>("ConsumedItems");
-        private readonly Func<TCi, TProdArr> getProd = FieldGet<TCi, TProdArr>("ProducedItems");
-        private readonly Func<TCi, TReqArr> getReq = FieldGet<TCi, TReqArr>("Requirements");
-        private readonly ImmArrOps<TProdArr, TProd> prodOps = new();
-        private readonly ImmArrOps<TReqArr, TReq> reqOps = new();
-
-        public bool Equals(TCi x, TCi y) =>
-            getEn(x) == getEn(y) &&
-            getRes(x) == getRes(y) &&
-            getOut(x) == getOut(y) &&
-            ArrEq(getCons(x), getCons(y), prodOps) &&
-            ArrEq(getProd(x), getProd(y), prodOps) &&
-            ArrEq(getReq(x), getReq(y), reqOps);
-
-        public int GetHashCode(TCi obj)
+        public CreatureHelper(Type creatureType, PropertyInfo pRg)
         {
-            unchecked
-            {
-                int h = 17;
-                h = h * 31 + getRes(obj).GetHashCode();
-                h = h * 31 + getOut(obj).GetHashCode();
-                h = h * 31 + (getEn(obj) ? 1 : 0);
-                h = HashArr(h, getCons(obj), prodOps);
-                h = HashArr(h, getProd(obj), prodOps);
-                return HashArr(h, getReq(obj), reqOps);
-            }
-        }
+            getRefresh = FieldGet<ItemComponent, double>(creatureType, "refreshTimer");
+            setRefresh = FieldSet<ItemComponent, double>(creatureType, "refreshTimer");
+            getFeed = FieldGet<ItemComponent, float>(creatureType, "feedTimer");
+            setFeed = FieldSet<ItemComponent, float>(creatureType, "feedTimer");
+            updateCreatures = MethodCall<Action<ItemComponent, float>>(creatureType, "UpdateCreatures", typeof(float));
+            getNewList = FieldGet<ItemComponent, List<Character>>(creatureType, "newCharacterList");
+            getInPen = FieldGet<ItemComponent, List<Character>>(creatureType, "charactersInPen");
+            getFences = FieldGet<ItemComponent, List<Item>>(creatureType, "fences");
+            getCreaturesInPen = BindCall<Func<ItemComponent, IEnumerable<Character>>>(
+                AccessTools.PropertyGetter(creatureType, "CreaturesInPen")
+                    ?? throw new MissingMethodException(creatureType.FullName, "get_CreaturesInPen"));
+            refreshRg = MethodCall<Action<ItemComponent, IEnumerable<Character>>>(
+                creatureType, "RefreshResourceGenerator", typeof(IEnumerable<Character>));
+            getLastStep = FieldGet<ItemComponent, int>(creatureType, "lastSavedWorldStep");
+            setLastStep = FieldSet<ItemComponent, int>(creatureType, "lastSavedWorldStep");
+            checkWorldSteps = MethodCall<Action<ItemComponent, int>>(
+                creatureType, "CheckCreaturesAfterWorldStepChanges", typeof(int));
+            feedCreatures = MethodCall<Action<ItemComponent>>(creatureType, "FeedCreatures");
 
-        private static bool ArrEq<TArr, TElem>(TArr a, TArr b, in ImmArrOps<TArr, TElem> ops)
-            where TElem : struct, IEquatable<TElem>
-        {
-            if (EqualityComparer<TArr>.Default.Equals(a, b)) { return true; }
-            bool da = ops.IsDef(a);
-            if (da != ops.IsDef(b)) { return false; }
-            if (da) { return true; }
-            int len = ops.Len(a);
-            if (len != ops.Len(b)) { return false; }
-            for (int i = 0; i < len; i++)
-            {
-                if (!ops.Get(a, i).Equals(ops.Get(b, i))) { return false; }
-            }
-            return true;
-        }
-
-        private static int HashArr<TArr, TElem>(int h, TArr arr, in ImmArrOps<TArr, TElem> ops)
-            where TElem : struct
-        {
-            if (ops.IsDef(arr)) { return h; }
-            unchecked
-            {
-                int len = ops.Len(arr);
-                h = h * 31 + len;
-                for (int i = 0; i < len; i++) { h = h * 31 + ops.Get(arr, i).GetHashCode(); }
-                return h;
-            }
-        }
-    }
-
-    private sealed class CreatureHelper<TComp> where TComp : ItemComponent
-    {
-        private readonly Func<TComp, double> getRefresh = FieldGet<TComp, double>("refreshTimer");
-        private readonly Action<TComp, double> setRefresh = FieldSet<TComp, double>("refreshTimer");
-        private readonly Func<TComp, float> getFeed = FieldGet<TComp, float>("feedTimer");
-        private readonly Action<TComp, float> setFeed = FieldSet<TComp, float>("feedTimer");
-        private readonly Action<TComp, float> updateCreatures =
-            MethodCall<Action<TComp, float>>(typeof(TComp), "UpdateCreatures", typeof(float));
-        private readonly Func<TComp, List<Character>> getNewList = FieldGet<TComp, List<Character>>("newCharacterList");
-        private readonly Func<TComp, List<Character>> getInPen = FieldGet<TComp, List<Character>>("charactersInPen");
-        private readonly Func<TComp, List<Item>> getFences = FieldGet<TComp, List<Item>>("fences");
-        private readonly Func<TComp, IEnumerable<Character>> getCreaturesInPen =
-            BindCall<Func<TComp, IEnumerable<Character>>>(AccessTools.PropertyGetter(typeof(TComp), "CreaturesInPen")!);
-        private readonly Action<TComp, IEnumerable<Character>> refreshRg =
-            MethodCall<Action<TComp, IEnumerable<Character>>>(typeof(TComp), "RefreshResourceGenerator", typeof(IEnumerable<Character>));
-        private readonly Func<TComp, int> getLastStep = FieldGet<TComp, int>("lastSavedWorldStep");
-        private readonly Action<TComp, int> setLastStep = FieldSet<TComp, int>("lastSavedWorldStep");
-        private readonly Action<TComp, int> checkWorldSteps =
-            MethodCall<Action<TComp, int>>(typeof(TComp), "CheckCreaturesAfterWorldStepChanges", typeof(int));
-        private readonly Action<TComp> feedCreatures = MethodCall<Action<TComp>>(typeof(TComp), "FeedCreatures");
-        private readonly Action<TComp, bool> setRgActive;
-
-        public CreatureHelper(PropertyInfo pRg)
-        {
-            ParameterExpression pC = Expression.Parameter(typeof(TComp), "c");
+            ParameterExpression pC = Expression.Parameter(typeof(ItemComponent), "c");
             ParameterExpression pV = Expression.Parameter(typeof(bool), "v");
-            setRgActive = Expression.Lambda<Action<TComp, bool>>(
-                Expression.Assign(Expression.Property(Expression.Property(pC, pRg), "IsActive"), pV), pC, pV).Compile();
+            setRgActive = Expression.Lambda<Action<ItemComponent, bool>>(
+                Expression.Assign(
+                    Expression.Property(Expression.Property(Conv(pC, creatureType), pRg), "IsActive"),
+                    pV),
+                pC, pV).Compile();
         }
 
-        public void Update(ItemComponent compObj, float deltaTime, BoundState s)
+        public void Update(ItemComponent comp, float deltaTime, BoundState s)
         {
-            TComp comp = (TComp)compObj;
             if (comp.HasStatusEffectsOfType(ActionType.OnActive)) { comp.ApplyStatusEffects(ActionType.OnActive, deltaTime); }
             double refreshTimer = getRefresh(comp) - deltaTime;
             setRefresh(comp, refreshTimer);
@@ -236,56 +173,18 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
         }
     }
 
-    private delegate bool TryGetResearchManagerOrig<TResMgr>(CampaignMode? campaignMode, out TResMgr? researchManager)
-        where TResMgr : class;
-
-    private sealed class ResearchManagerHelper<TResMgr> where TResMgr : class
-    {
-        private readonly WeakReference<Assembly> asm;
-        private readonly Func<TResMgr> create;
-
-        public ResearchManagerHelper(Assembly dlcAsm, ConstructorInfo ctor)
-        {
-            asm = new WeakReference<Assembly>(dlcAsm);
-            create = Expression.Lambda<Func<TResMgr>>(
-                Expression.New(ctor, Expression.Constant(null, typeof(XElement)))).Compile();
-        }
-
-        public bool HookedTryGet(TryGetResearchManagerOrig<TResMgr> orig, CampaignMode? campaignMode, out TResMgr? researchManager)
-        {
-            if (campaignMode == null)
-            {
-                researchManager = null;
-                return false;
-            }
-            if (asm.TryGetTarget(out Assembly? dlcAsm))
-            {
-                ExtraFields extraFields = ExtraFieldExtensions.GetExtraFields(campaignMode, dlcAsm);
-                if (extraFields.TryGet<TResMgr>("ResearchManager", out TResMgr? existing) && existing != null)
-                {
-                    researchManager = existing;
-                    ResearchMgrFastHits++;
-                    return true;
-                }
-                TResMgr created = create();
-                extraFields.Set("ResearchManager", created);
-                researchManager = created;
-                return true;
-            }
-            return orig(campaignMode, out researchManager);
-        }
-    }
-
     private sealed class BoundState
     {
         public readonly WeakReference<Assembly> Asm;
         public readonly Harmony DlcHarmony = new("BaroTurbo.HomeAndHarborOpt");
         public int PatchedCount;
         public Type? ResearchManagerType;
-        public IDisposable? ResearchManagerHook;
+        public Func<object>? CreateResearchManager;
         public bool FastHashComparerActive;
         public Action? RestoreHashCacheComparer;
         public Action<ItemComponent, float, BoundState>? UpdateCreature;
+        public WeakReference<AssemblyLoadContext>? SubscribedAlc;
+        public Action<AssemblyLoadContext>? UnloadHandler;
 #if CLIENT
         public ClientUiBindings? Ui;
         public readonly HashSet<GUIComponent> DeferredRecalcBoxes = new();
@@ -293,7 +192,6 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
         public (float Decrease, float Increase) CachedResearchGen;
         public double ResearchCacheNextTime;
         public bool AllowResearchCache;
-        public bool OverviewDirty;
         public bool IndicatorsDirty;
 #endif
 
@@ -306,26 +204,27 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
             ResearchCacheUi = null;
             CachedResearchGen = default;
             ResearchCacheNextTime = 0.0;
-            OverviewDirty = false;
             IndicatorsDirty = false;
 #endif
         }
 
         public void DisposeBeforeDetach()
         {
-            IDisposable? rmHook = ResearchManagerHook;
-            ResearchManagerHook = null;
-            if (rmHook != null)
-            {
-                try { rmHook.Dispose(); }
-                catch (Exception ex) { BaroTurboPlugin.LogWarning($"HomeAndHarborOpt ResearchManager unhook failed: {ex.Message}"); }
-            }
-            try { DlcHarmony.UnpatchSelf(); }
-            catch (Exception ex) { BaroTurboPlugin.LogWarning($"HomeAndHarborOpt unpatch failed: {ex.Message}"); }
+            BaroTurboPlugin.SafeUnpatchAll(DlcHarmony);
         }
 
         public void FinishDispose()
         {
+            WeakReference<AssemblyLoadContext>? alcRef = SubscribedAlc;
+            Action<AssemblyLoadContext>? handler = UnloadHandler;
+            SubscribedAlc = null;
+            UnloadHandler = null;
+            if (alcRef != null && handler != null && alcRef.TryGetTarget(out AssemblyLoadContext? alc))
+            {
+                try { alc.Unloading -= handler; }
+                catch (Exception ex) { BaroTurboPlugin.LogWarning($"HomeAndHarborOpt ALC unsubscribe failed: {ex.Message}"); }
+            }
+
             Action? restore = RestoreHashCacheComparer;
             RestoreHashCacheComparer = null;
             if (restore != null)
@@ -460,15 +359,24 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
         prev?.FinishDispose();
     }
 
-    private static void EnsureAlcUnloadTracking(Assembly dlcAsm)
+    internal static void ClearUnloadTracking()
+    {
+        lock (bindLock)
+        {
+            unloadedDlcAssemblies.Clear();
+        }
+    }
+
+    private static void EnsureAlcUnloadTracking(BoundState s, Assembly dlcAsm)
     {
         if (AssemblyLoadContext.GetLoadContext(dlcAsm) is { } alc &&
-            alc != AssemblyLoadContext.Default &&
-            !subscribedAlcs.TryGetValue(alc, out _))
+            alc != AssemblyLoadContext.Default)
         {
-            subscribedAlcs.Add(alc, unloadedMarker);
-            var asmRef = new WeakReference<Assembly>(dlcAsm);
-            alc.Unloading += _ => OnDlcUnloading(asmRef);
+            WeakReference<Assembly> asmRef = s.Asm;
+            Action<AssemblyLoadContext> handler = _ => OnDlcUnloading(asmRef);
+            alc.Unloading += handler;
+            s.SubscribedAlc = new WeakReference<AssemblyLoadContext>(alc);
+            s.UnloadHandler = handler;
         }
     }
 
@@ -509,11 +417,9 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
                     }
                     else
                     {
-                        Type helperType = typeof(ResearchManagerHelper<>).MakeGenericType(s.ResearchManagerType);
-                        object helper = Activator.CreateInstance(helperType, dlcAsm, ctor)!;
-                        MethodInfo mHook = helperType.GetMethod(nameof(ResearchManagerHelper<object>.HookedTryGet))!;
-                        s.ResearchManagerHook = new Hook(mTryGet, mHook, helper);
-                        s.PatchedCount++;
+                        s.CreateResearchManager = Expression.Lambda<Func<object>>(
+                            Expression.Convert(Expression.New(ctor, Expression.Constant(null, typeof(XElement))), typeof(object))).Compile();
+                        s.PatchedCount += PatchPrefix(s, mTryGet, nameof(Pre_TryGetResearchManagerForCampaign));
                     }
                 }
             }
@@ -532,9 +438,8 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
                 AccessTools.Method(creatureType, nameof(ItemComponent.Update), new[] { typeof(float), typeof(Camera) }) is { } mUpd &&
                 ThirdPartyModFingerprintGuard.VerifyCSharpMethod("HomeAndHarbor::CreatureResourceGeneratorComponent.Update", mUpd))
             {
-                Type hType = typeof(CreatureHelper<>).MakeGenericType(creatureType);
-                s.UpdateCreature = (Action<ItemComponent, float, BoundState>)Delegate.CreateDelegate(
-                    typeof(Action<ItemComponent, float, BoundState>), Activator.CreateInstance(hType, pRg)!, hType.GetMethod("Update")!);
+                var helper = new CreatureHelper(creatureType, pRg);
+                s.UpdateCreature = helper.Update;
                 s.PatchedCount += PatchPrefix(s, mUpd, nameof(Pre_CreatureResourceGenerator_Update));
             }
         }
@@ -545,7 +450,7 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
             return;
         }
 
-        EnsureAlcUnloadTracking(dlcAsm);
+        EnsureAlcUnloadTracking(s, dlcAsm);
         if (unloadedDlcAssemblies.TryGetValue(dlcAsm, out _))
         {
             s.DisposeBeforeDetach();
@@ -559,9 +464,20 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
     {
         FieldInfo? vanillaCache = ciType.GetField("HashCache", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
         MethodInfo? mGetHash = ciType.GetMethod("GetHash", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null);
-        FieldInfo? fCons = ciType.GetField("ConsumedItems");
-        FieldInfo? fReq = ciType.GetField("Requirements");
-        if (vanillaCache == null || mGetHash == null || fCons == null || fReq == null) { return 0; }
+        FieldInfo? fEn = AccessTools.Field(ciType, "EnabledByDefault");
+        FieldInfo? fRes = AccessTools.Field(ciType, "ResourceIdentifier");
+        FieldInfo? fOut = AccessTools.Field(ciType, "OutputResource");
+        FieldInfo? fCons = AccessTools.Field(ciType, "ConsumedItems");
+        FieldInfo? fProd = AccessTools.Field(ciType, "ProducedItems");
+        FieldInfo? fReq = AccessTools.Field(ciType, "Requirements");
+        MethodInfo? mIdEq = typeof(Identifier).GetMethod(nameof(Identifier.Equals), new[] { typeof(Identifier) });
+        MethodInfo? mIdHash = typeof(Identifier).GetMethod(nameof(Identifier.GetHashCode), Type.EmptyTypes);
+        if (vanillaCache == null || mGetHash == null ||
+            fEn == null || fRes == null || fOut == null || fCons == null || fProd == null || fReq == null ||
+            mIdEq == null || mIdHash == null)
+        {
+            return 0;
+        }
         if (!ThirdPartyModFingerprintGuard.VerifyCSharpStructLayout("HomeAndHarbor::ConvertedItem.Layout", ciType) ||
             !ThirdPartyModFingerprintGuard.VerifyCSharpMethod("HomeAndHarbor::ConvertedItem.GetHash", mGetHash))
         {
@@ -578,19 +494,83 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
             return 0;
         }
 
-        Type prodArr = fCons.FieldType;
-        Type reqArr = fReq.FieldType;
-        Type comparerType = typeof(CiComparer<,,,,>).MakeGenericType(
-            ciType, prodArr, prodArr.GetGenericArguments()[0], reqArr, reqArr.GetGenericArguments()[0]);
+        if (!IsStructImmutableArray(fCons.FieldType) ||
+            !IsStructImmutableArray(fProd.FieldType) ||
+            !IsStructImmutableArray(fReq.FieldType))
+        {
+            BaroTurboPlugin.LogWarning($"HomeAndHarborOpt (ConvertedItem): unexpected array field type on {ciType.FullName}.");
+            return 0;
+        }
+
+        Type eqComparerType = typeof(EqualityComparer<>).MakeGenericType(ciType);
         FieldInfo? fComparer = cacheType.GetField("_comparer", BindingFlags.Instance | BindingFlags.NonPublic);
         MethodInfo? mClear = cacheType.GetMethod("Clear", Type.EmptyTypes);
-        if (fComparer == null || fComparer.IsInitOnly || !fComparer.FieldType.IsAssignableFrom(comparerType) || mClear == null)
+        if (fComparer == null || fComparer.IsInitOnly || !fComparer.FieldType.IsAssignableFrom(eqComparerType) || mClear == null)
         {
             BaroTurboPlugin.LogWarning($"HomeAndHarborOpt (ConvertedItem): incompatible HashCache internals on {cacheType.FullName}.");
             return 0;
         }
 
-        object comparer = Activator.CreateInstance(comparerType)!;
+        Type funcEqType = typeof(Func<,,>).MakeGenericType(ciType, ciType, typeof(bool));
+        Type funcHcType = typeof(Func<,>).MakeGenericType(ciType, typeof(int));
+        MethodInfo? mCreate = eqComparerType.GetMethod(
+            nameof(EqualityComparer<int>.Create),
+            BindingFlags.Public | BindingFlags.Static,
+            null,
+            new[] { funcEqType, funcHcType },
+            null);
+        if (mCreate == null)
+        {
+            BaroTurboPlugin.LogWarning($"HomeAndHarborOpt (ConvertedItem): EqualityComparer.Create unavailable for {ciType.FullName}.");
+            return 0;
+        }
+
+        ParameterExpression pX = Expression.Parameter(ciType, "x");
+        ParameterExpression pY = Expression.Parameter(ciType, "y");
+        LabelTarget retLabel = Expression.Label(typeof(bool), "ret");
+        Expression eqBody = Expression.Block(
+            Expression.IfThen(
+                Expression.NotEqual(Expression.Field(pX, fEn), Expression.Field(pY, fEn)),
+                Expression.Return(retLabel, Expression.Constant(false))),
+            Expression.IfThen(
+                Expression.Not(Expression.Call(Expression.Field(pX, fRes), mIdEq, Expression.Field(pY, fRes))),
+                Expression.Return(retLabel, Expression.Constant(false))),
+            Expression.IfThen(
+                Expression.Not(Expression.Call(Expression.Field(pX, fOut), mIdEq, Expression.Field(pY, fOut))),
+                Expression.Return(retLabel, Expression.Constant(false))),
+            BuildArrEqCheck(Expression.Field(pX, fCons), Expression.Field(pY, fCons), fCons.FieldType, retLabel),
+            BuildArrEqCheck(Expression.Field(pX, fProd), Expression.Field(pY, fProd), fProd.FieldType, retLabel),
+            BuildArrEqCheck(Expression.Field(pX, fReq), Expression.Field(pY, fReq), fReq.FieldType, retLabel),
+            Expression.Label(retLabel, Expression.Constant(true)));
+        Delegate eqDel = Expression.Lambda(funcEqType, eqBody, pX, pY).Compile();
+
+        ParameterExpression pObj = Expression.Parameter(ciType, "obj");
+        ParameterExpression vH = Expression.Variable(typeof(int), "h");
+        Expression hcBody = Expression.Block(
+            new[] { vH },
+            Expression.Assign(vH, Expression.Constant(17)),
+            Expression.Assign(
+                vH,
+                Expression.Add(
+                    Expression.Multiply(vH, Expression.Constant(31)),
+                    Expression.Call(Expression.Field(pObj, fRes), mIdHash))),
+            Expression.Assign(
+                vH,
+                Expression.Add(
+                    Expression.Multiply(vH, Expression.Constant(31)),
+                    Expression.Call(Expression.Field(pObj, fOut), mIdHash))),
+            Expression.Assign(
+                vH,
+                Expression.Add(
+                    Expression.Multiply(vH, Expression.Constant(31)),
+                    Expression.Condition(Expression.Field(pObj, fEn), Expression.Constant(1), Expression.Constant(0)))),
+            BuildArrHashStmt(vH, Expression.Field(pObj, fCons), fCons.FieldType),
+            BuildArrHashStmt(vH, Expression.Field(pObj, fProd), fProd.FieldType),
+            BuildArrHashStmt(vH, Expression.Field(pObj, fReq), fReq.FieldType),
+            vH);
+        Delegate hcDel = Expression.Lambda(funcHcType, hcBody, pObj).Compile();
+
+        object comparer = mCreate.Invoke(null, new object[] { eqDel, hcDel })!;
         object? prevComparer = fComparer.GetValue(hashCache);
         mClear.Invoke(hashCache, null);
         fComparer.SetValue(hashCache, comparer);
@@ -601,6 +581,133 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
             fComparer.SetValue(hashCache, prevComparer);
         };
         return 1;
+    }
+
+    private static Expression BuildArrEqCheck(Expression aExpr, Expression bExpr, Type arrType, LabelTarget retLabel)
+    {
+        Type elemType = arrType.GetGenericArguments()[0];
+        PropertyInfo pIsDef = arrType.GetProperty("IsDefault") ?? throw new MissingMemberException(arrType.FullName, "IsDefault");
+        PropertyInfo pLen = arrType.GetProperty("Length") ?? throw new MissingMemberException(arrType.FullName, "Length");
+        MethodInfo mGetItem = arrType.GetMethod("get_Item", new[] { typeof(int) }) ?? throw new MissingMethodException(arrType.FullName, "get_Item");
+
+        Type equatableType = typeof(IEquatable<>).MakeGenericType(elemType);
+        MethodInfo? mElemEq = elemType.GetMethod("Equals", BindingFlags.Instance | BindingFlags.Public, null, new[] { elemType }, null)
+            ?? (equatableType.IsAssignableFrom(elemType) ? equatableType.GetMethod("Equals", new[] { elemType }) : null);
+        if (mElemEq == null)
+        {
+            throw new MissingMethodException(elemType.FullName, "Equals");
+        }
+
+        Type arrEqCompType = typeof(EqualityComparer<>).MakeGenericType(arrType);
+        PropertyInfo pDefault = arrEqCompType.GetProperty("Default", BindingFlags.Public | BindingFlags.Static)!;
+        MethodInfo mCompEq = arrEqCompType.GetMethod("Equals", new[] { arrType, arrType })!;
+
+        ParameterExpression vA = Expression.Variable(arrType, "a");
+        ParameterExpression vB = Expression.Variable(arrType, "b");
+        ParameterExpression vDa = Expression.Variable(typeof(bool), "da");
+        ParameterExpression vLen = Expression.Variable(typeof(int), "len");
+        ParameterExpression vI = Expression.Variable(typeof(int), "i");
+        LabelTarget doneLabel = Expression.Label("arrEqDone");
+        LabelTarget loopBreak = Expression.Label("arrEqBreak");
+
+        return Expression.Block(
+            new[] { vA, vB, vDa, vLen, vI },
+            Expression.Assign(vA, aExpr),
+            Expression.Assign(vB, bExpr),
+            Expression.IfThen(
+                Expression.Call(Expression.Property(null, pDefault), mCompEq, vA, vB),
+                Expression.Goto(doneLabel)),
+            Expression.Assign(vDa, Expression.Property(vA, pIsDef)),
+            Expression.IfThen(
+                Expression.NotEqual(vDa, Expression.Property(vB, pIsDef)),
+                Expression.Return(retLabel, Expression.Constant(false))),
+            Expression.IfThen(vDa, Expression.Goto(doneLabel)),
+            Expression.Assign(vLen, Expression.Property(vA, pLen)),
+            Expression.IfThen(
+                Expression.NotEqual(vLen, Expression.Property(vB, pLen)),
+                Expression.Return(retLabel, Expression.Constant(false))),
+            Expression.Assign(vI, Expression.Constant(0)),
+            Expression.Loop(
+                Expression.Block(
+                    Expression.IfThen(Expression.GreaterThanOrEqual(vI, vLen), Expression.Break(loopBreak)),
+                    Expression.IfThen(
+                        Expression.Not(
+                            Expression.Call(
+                                Expression.Call(vA, mGetItem, vI),
+                                mElemEq,
+                                Expression.Call(vB, mGetItem, vI))),
+                        Expression.Return(retLabel, Expression.Constant(false))),
+                    Expression.PreIncrementAssign(vI)),
+                loopBreak),
+            Expression.Label(doneLabel));
+    }
+
+    private static Expression BuildArrHashStmt(ParameterExpression vH, Expression arrExpr, Type arrType)
+    {
+        Type elemType = arrType.GetGenericArguments()[0];
+        PropertyInfo pIsDef = arrType.GetProperty("IsDefault") ?? throw new MissingMemberException(arrType.FullName, "IsDefault");
+        PropertyInfo pLen = arrType.GetProperty("Length") ?? throw new MissingMemberException(arrType.FullName, "Length");
+        MethodInfo mGetItem = arrType.GetMethod("get_Item", new[] { typeof(int) }) ?? throw new MissingMethodException(arrType.FullName, "get_Item");
+        MethodInfo mElemHash = elemType.GetMethod("GetHashCode", BindingFlags.Instance | BindingFlags.Public, null, Type.EmptyTypes, null)
+            ?? throw new MissingMethodException(elemType.FullName, "GetHashCode");
+
+        ParameterExpression vArr = Expression.Variable(arrType, "arr");
+        ParameterExpression vLen = Expression.Variable(typeof(int), "len");
+        ParameterExpression vI = Expression.Variable(typeof(int), "i");
+        LabelTarget loopBreak = Expression.Label("arrHashBreak");
+
+        return Expression.Block(
+            new[] { vArr, vLen, vI },
+            Expression.Assign(vArr, arrExpr),
+            Expression.IfThen(
+                Expression.Not(Expression.Property(vArr, pIsDef)),
+                Expression.Block(
+                    Expression.Assign(vLen, Expression.Property(vArr, pLen)),
+                    Expression.Assign(vH, Expression.Add(Expression.Multiply(vH, Expression.Constant(31)), vLen)),
+                    Expression.Assign(vI, Expression.Constant(0)),
+                    Expression.Loop(
+                        Expression.Block(
+                            Expression.IfThen(Expression.GreaterThanOrEqual(vI, vLen), Expression.Break(loopBreak)),
+                            Expression.Assign(
+                                vH,
+                                Expression.Add(
+                                    Expression.Multiply(vH, Expression.Constant(31)),
+                                    Expression.Call(Expression.Call(vArr, mGetItem, vI), mElemHash))),
+                            Expression.PreIncrementAssign(vI)),
+                        loopBreak))));
+    }
+
+    private static bool IsStructImmutableArray(Type t) =>
+        t.IsGenericType &&
+        t.GetGenericTypeDefinition() == typeof(System.Collections.Immutable.ImmutableArray<>) &&
+        t.GetGenericArguments()[0].IsValueType;
+
+    private static bool Pre_TryGetResearchManagerForCampaign(CampaignMode? __0, ref object? __1, ref bool __result)
+    {
+        if (__0 == null)
+        {
+            __1 = null;
+            __result = false;
+            return false;
+        }
+        if (state is { ResearchManagerType: { } rmType, CreateResearchManager: { } create } s &&
+            s.Asm.TryGetTarget(out Assembly? dlcAsm))
+        {
+            ExtraFields extraFields = ExtraFieldExtensions.GetExtraFields(__0, dlcAsm);
+            if (extraFields.TryGet<object>("ResearchManager", out object? existing) && rmType.IsInstanceOfType(existing))
+            {
+                __1 = existing;
+                ResearchMgrFastHits++;
+                __result = true;
+                return false;
+            }
+            object created = create();
+            extraFields.Set<object>("ResearchManager", created);
+            __1 = created;
+            __result = true;
+            return false;
+        }
+        return true;
     }
 
     private static bool Pre_CreatureResourceGenerator_Update(ItemComponent __instance, float deltaTime)
@@ -623,9 +730,6 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
 
     private static Expression Conv(Expression expr, Type targetType) =>
         expr.Type == targetType ? expr : Expression.Convert(expr, targetType);
-
-    private static Func<TObj, TVal> FieldGet<TObj, TVal>(string name) => FieldGet<TObj, TVal>(typeof(TObj), name);
-    private static Action<TObj, TVal> FieldSet<TObj, TVal>(string name) => FieldSet<TObj, TVal>(typeof(TObj), name);
 
     private static Func<TObj, TVal> FieldGet<TObj, TVal>(Type type, string name)
     {

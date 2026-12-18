@@ -121,6 +121,13 @@ internal static class ThirdPartyModFingerprintGuard
         }
     }
 
+    internal static void ClearCaches()
+    {
+        csharpMethodHashCache.Clear();
+        moonSharpAccessorsCache.Clear();
+        luaSourceHashCache.Clear();
+    }
+
     internal static void ResetSkippedForRound()
     {
         RemoveSkippedByPrefix("HomeAndHarbor::", invert: true);

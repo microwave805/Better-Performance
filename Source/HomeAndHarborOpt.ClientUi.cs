@@ -1,5 +1,6 @@
 #if CLIENT
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq.Expressions;
@@ -15,145 +16,219 @@ internal sealed partial class HomeAndHarborOpt
     private sealed record ClientUiBindings(
         Func<object?> GetUiInstance,
         Func<object, bool> GetUiIsOpen,
-        Func<object, int> GetUiSelectedTab,
         Func<object, object?> GetUiOverview,
         Func<object, object?> GetUiResearchPts,
-        Func<object, object?> GetOverviewParentUi,
         Action<object> CallUiUpdateIndicators,
         Action<object> CallOverviewRefresh,
         Func<object, object, (float Decrease, float Increase)>? ComputeResGen);
 
-    private sealed class ResGenHelper<TRg, TPr, TCi, TIp, TRes, TResMgr, TItemRes, TPod, TPassive>
-        where TRg : class
-        where TRes : class
-        where TResMgr : class
-        where TItemRes : class
-        where TPod : class
-        where TPassive : class
+    private readonly struct ImmArrReader
+    {
+        public readonly Func<object, int> LenOrNegOne;
+        public readonly Func<object, int, object> GetItem;
+
+        public ImmArrReader(Type arrType)
+        {
+            PropertyInfo pIsDef = AccessTools.Property(arrType, "IsDefault")
+                ?? throw new MissingMemberException(arrType.FullName, "IsDefault");
+            PropertyInfo pLen = AccessTools.Property(arrType, "Length")
+                ?? throw new MissingMemberException(arrType.FullName, "Length");
+            MethodInfo mGet = AccessTools.Method(arrType, "get_Item", new[] { typeof(int) })
+                ?? throw new MissingMethodException(arrType.FullName, "get_Item");
+
+            ParameterExpression pArr = Expression.Parameter(typeof(object), "a");
+            ParameterExpression vArr = Expression.Variable(arrType, "arr");
+            LenOrNegOne = Expression.Lambda<Func<object, int>>(
+                Expression.Block(
+                    new[] { vArr },
+                    Expression.Assign(vArr, Expression.Convert(pArr, arrType)),
+                    Expression.Condition(
+                        Expression.Property(vArr, pIsDef),
+                        Expression.Constant(-1),
+                        Expression.Property(vArr, pLen))),
+                pArr).Compile();
+
+            ParameterExpression pIdx = Expression.Parameter(typeof(int), "i");
+            GetItem = Expression.Lambda<Func<object, int, object>>(
+                Conv(Expression.Call(Expression.Convert(pArr, arrType), mGet, pIdx), typeof(object)),
+                pArr, pIdx).Compile();
+        }
+    }
+
+    private sealed class ResGenHelper
     {
         private readonly Dictionary<ItemPrefab, float> scratch = new();
         private readonly Type? researchPointType;
-        private readonly Func<object, TPod?> getUiPod;
-        private readonly Func<TRes, IEnumerable<TRes>> findAllRes;
-        private readonly Func<TPassive, Identifier, bool> pDisabledOnLoc;
-        private readonly Func<TResMgr, TPassive, bool> pReqsMatch;
-        private readonly Func<TPod, TResMgr?> getPodMgr = PropGet<TPod, TResMgr?>("ResourceManager");
-        private readonly Func<TPod, List<TRg>> getPodRgs = FieldGet<TPod, List<TRg>>("ResourceGenerators");
-        private readonly Func<TPod, bool> getPodOwned = PropGet<TPod, bool>("IsPlayerOwned");
-        private readonly Func<Location, TPod> getPodForLoc =
-            MethodCall<Func<Location, TPod>>(typeof(TPod), "GetPersistentOutpostData", typeof(Location));
-        private readonly Func<TRes, Location> getResLoc = PropGet<TRes, Location>("Location");
-        private readonly Func<TRes, Identifier> getResId = PropGet<TRes, Identifier>("Identifier");
-        private readonly Func<TRes, TResMgr> getResMgr = FieldGet<TRes, TResMgr>("Manager");
-        private readonly Func<TRes, float> getResAmt = PropGet<TRes, float>("Amount");
-        private readonly Func<TRes, ImmutableArray<TPassive>> getResPassive =
-            FieldGet<TRes, ImmutableArray<TPassive>>("passiveGenerations");
-        private readonly Func<TResMgr, TPod> getMgrPod = FieldGet<TResMgr, TPod>("OutpostData");
-        private readonly Func<TResMgr, Identifier, TRes?> getMgrRes =
-            MethodCall<Func<TResMgr, Identifier, TRes?>>(typeof(TResMgr), "GetResource", typeof(Identifier));
-        private readonly Func<TRg, bool> rgIsActive = PropGet<TRg, bool>("IsActive");
-        private readonly Func<TRg, float> rgSkill = PropGet<TRg, float>("AssignedSkillLevel");
-        private readonly Func<TRg, List<TPr>> rgProdList = FieldGet<TRg, List<TPr>>("ProducedResourcesList");
-        private readonly Func<TRg, List<TCi>> rgConvList = FieldGet<TRg, List<TCi>>("ConvertedItemsList");
-        private readonly Func<TRg, TPod, float> rgDiminish =
-            MethodCall<Func<TRg, TPod, float>>(typeof(TRg), "GetDiminishingReturnMultiplier", typeof(TPod));
-        private readonly Func<TRg, TCi, bool> rgConvEnabled =
-            MethodCall<Func<TRg, TCi, bool>>(typeof(TRg), "IsConversionEnabled", typeof(TCi));
-        private readonly Func<TPr, Identifier> prId = PropGet<TPr, Identifier>("Identifier");
-        private readonly Func<TPr, float> prAmt = PropGet<TPr, float>("Amount");
-        private readonly Func<TPr, Location, bool> prMatchesLoc =
-            MethodCall<Func<TPr, Location, bool>>(typeof(TPr), "MatchesLocation", typeof(Location));
-        private readonly Func<TPr, TResMgr?, bool, bool> prIsBelowMax =
-            MethodCall<Func<TPr, TResMgr?, bool, bool>>(typeof(TPr), "IsBelowMaxItemCount", typeof(TResMgr), typeof(bool));
-        private readonly Func<TPr, float, TResMgr, float> prScaled =
-            MethodCall<Func<TPr, float, TResMgr, float>>(typeof(TPr), "GetScaledAmount", typeof(float), typeof(TResMgr));
-        private readonly Func<TCi, Identifier> ciResId = FieldGet<TCi, Identifier>("ResourceIdentifier");
-        private readonly Func<TCi, Identifier> ciOutRes = FieldGet<TCi, Identifier>("OutputResource");
-        private readonly Func<TCi, ImmutableArray<TIp>> ciCons = FieldGet<TCi, ImmutableArray<TIp>>("ConsumedItems");
-        private readonly Func<TCi, ImmutableArray<TIp>> ciProd = FieldGet<TCi, ImmutableArray<TIp>>("ProducedItems");
-        private readonly Func<TCi, TItemRes?, bool> ciMeetsReq =
-            MethodCall<Func<TCi, TItemRes?, bool>>(typeof(TCi), "MeetsRequirement", typeof(TItemRes));
-        private readonly Func<TIp, Identifier> ipItem = PropGet<TIp, Identifier>("Item");
-        private readonly Func<TIp, float, float> ipScaled =
-            MethodCall<Func<TIp, float, float>>(typeof(TIp), "GetScaledAmount", typeof(float));
-        private readonly Func<TItemRes, Identifier, float> irCount =
-            MethodCall<Func<TItemRes, Identifier, float>>(typeof(TItemRes), "CountItems", typeof(Identifier));
-        private readonly Func<Identifier, Identifier, IEnumerable<ItemPrefab>> resolvePrefab =
-            MethodCall<Func<Identifier, Identifier, IEnumerable<ItemPrefab>>>(
-                typeof(TItemRes), "ResolveItemPrefab", typeof(Identifier), typeof(Identifier));
-        private readonly Func<TPassive, float> pProb = FieldGet<TPassive, float>("Probability");
-        private readonly Func<TPassive, int> pInterval = FieldGet<TPassive, int>("Interval");
-        private readonly Func<TPassive, float, float> pCalcGen =
-            MethodCall<Func<TPassive, float, float>>(typeof(TPassive), "CalculateGeneration", typeof(float));
+        private readonly Type itemResType;
+        private readonly ImmArrReader ipArr;
+        private readonly ImmArrReader passiveArr;
+        private readonly Func<object, object?> getUiPod;
+        private readonly Func<object, IEnumerable> findAllRes;
+        private readonly Func<object, Identifier, bool> pDisabledOnLoc;
+        private readonly Func<object, object, bool> pReqsMatch;
+        private readonly Func<object, object?> getPodMgr;
+        private readonly Func<object, IList> getPodRgs;
+        private readonly Func<object, bool> getPodOwned;
+        private readonly Func<Location, object> getPodForLoc;
+        private readonly Func<object, Location> getResLoc;
+        private readonly Func<object, Identifier> getResId;
+        private readonly Func<object, object> getResMgr;
+        private readonly Func<object, float> getResAmt;
+        private readonly Func<object, object> getResPassive;
+        private readonly Func<object, object> getMgrPod;
+        private readonly Func<object, Identifier, object?> getMgrRes;
+        private readonly Func<object, bool> rgIsActive;
+        private readonly Func<object, float> rgSkill;
+        private readonly Func<object, IList> rgProdList;
+        private readonly Func<object, IList> rgConvList;
+        private readonly Func<object, object, float> rgDiminish;
+        private readonly Func<object, object, bool> rgConvEnabled;
+        private readonly Func<object, Identifier> prId;
+        private readonly Func<object, float> prAmt;
+        private readonly Func<object, Location, bool> prMatchesLoc;
+        private readonly Func<object, object?, bool, bool> prIsBelowMax;
+        private readonly Func<object, float, object, float> prScaled;
+        private readonly Func<object, Identifier> ciResId;
+        private readonly Func<object, Identifier> ciOutRes;
+        private readonly Func<object, object> ciCons;
+        private readonly Func<object, object> ciProd;
+        private readonly Func<object, object?, bool> ciMeetsReq;
+        private readonly Func<object, Identifier> ipItem;
+        private readonly Func<object, float, float> ipScaled;
+        private readonly Func<object, Identifier, float> irCount;
+        private readonly Func<Identifier, Identifier, IEnumerable<ItemPrefab>> resolvePrefab;
+        private readonly Func<object, float> pProb;
+        private readonly Func<object, int> pInterval;
+        private readonly Func<object, float, float> pCalcGen;
 
-        public ResGenHelper(Type uiType, Type resUiType, Type reqType, Type? researchPtType)
+        public ResGenHelper(
+            Type uiType,
+            Type resUiType,
+            Type reqType,
+            Type? researchPtType,
+            Type podType,
+            Type resMgrType,
+            Type rgType,
+            Type prType,
+            Type ciType,
+            Type ipType,
+            Type resType,
+            Type itemResType,
+            Type passiveType,
+            Type ipArrType,
+            Type passiveArrType)
         {
             researchPointType = researchPtType;
-            getUiPod = FieldGet<object, TPod?>(uiType, "outpostData");
-            findAllRes = MethodCall<Func<TRes, IEnumerable<TRes>>>(resUiType, "FindAllResources", typeof(TRes));
+            this.itemResType = itemResType;
+            ipArr = new ImmArrReader(ipArrType);
+            passiveArr = new ImmArrReader(passiveArrType);
 
-            ParameterExpression pP = Expression.Parameter(typeof(TPassive), "p");
+            getUiPod = FieldGet<object, object?>(uiType, "outpostData");
+            findAllRes = MethodCall<Func<object, IEnumerable>>(resUiType, "FindAllResources", resType);
+            getPodMgr = PropGet<object, object?>(podType, "ResourceManager");
+            getPodRgs = FieldGet<object, IList>(podType, "ResourceGenerators");
+            getPodOwned = PropGet<object, bool>(podType, "IsPlayerOwned");
+            getPodForLoc = MethodCall<Func<Location, object>>(podType, "GetPersistentOutpostData", typeof(Location));
+            getResLoc = PropGet<object, Location>(resType, "Location");
+            getResId = PropGet<object, Identifier>(resType, "Identifier");
+            getResMgr = FieldGet<object, object>(resType, "Manager");
+            getResAmt = PropGet<object, float>(resType, "Amount");
+            getResPassive = FieldGet<object, object>(resType, "passiveGenerations");
+            getMgrPod = FieldGet<object, object>(resMgrType, "OutpostData");
+            getMgrRes = MethodCall<Func<object, Identifier, object?>>(resMgrType, "GetResource", typeof(Identifier));
+            rgIsActive = PropGet<object, bool>(rgType, "IsActive");
+            rgSkill = PropGet<object, float>(rgType, "AssignedSkillLevel");
+            rgProdList = FieldGet<object, IList>(rgType, "ProducedResourcesList");
+            rgConvList = FieldGet<object, IList>(rgType, "ConvertedItemsList");
+            rgDiminish = MethodCall<Func<object, object, float>>(rgType, "GetDiminishingReturnMultiplier", podType);
+            rgConvEnabled = MethodCall<Func<object, object, bool>>(rgType, "IsConversionEnabled", ciType);
+            prId = PropGet<object, Identifier>(prType, "Identifier");
+            prAmt = PropGet<object, float>(prType, "Amount");
+            prMatchesLoc = MethodCall<Func<object, Location, bool>>(prType, "MatchesLocation", typeof(Location));
+            prIsBelowMax = MethodCall<Func<object, object?, bool, bool>>(prType, "IsBelowMaxItemCount", resMgrType, typeof(bool));
+            prScaled = MethodCall<Func<object, float, object, float>>(prType, "GetScaledAmount", typeof(float), resMgrType);
+            ciResId = FieldGet<object, Identifier>(ciType, "ResourceIdentifier");
+            ciOutRes = FieldGet<object, Identifier>(ciType, "OutputResource");
+            ciCons = FieldGet<object, object>(ciType, "ConsumedItems");
+            ciProd = FieldGet<object, object>(ciType, "ProducedItems");
+            ciMeetsReq = MethodCall<Func<object, object?, bool>>(ciType, "MeetsRequirement", itemResType);
+            ipItem = PropGet<object, Identifier>(ipType, "Item");
+            ipScaled = MethodCall<Func<object, float, float>>(ipType, "GetScaledAmount", typeof(float));
+            irCount = MethodCall<Func<object, Identifier, float>>(itemResType, "CountItems", typeof(Identifier));
+            resolvePrefab = MethodCall<Func<Identifier, Identifier, IEnumerable<ItemPrefab>>>(
+                itemResType, "ResolveItemPrefab", typeof(Identifier), typeof(Identifier));
+            pProb = FieldGet<object, float>(passiveType, "Probability");
+            pInterval = FieldGet<object, int>(passiveType, "Interval");
+            pCalcGen = MethodCall<Func<object, float, float>>(passiveType, "CalculateGeneration", typeof(float));
+
+            ParameterExpression pP = Expression.Parameter(typeof(object), "p");
             ParameterExpression pId = Expression.Parameter(typeof(Identifier), "id");
-            ParameterExpression pMgr = Expression.Parameter(typeof(TResMgr), "mgr");
+            ParameterExpression pMgr = Expression.Parameter(typeof(object), "mgr");
 
-            FieldInfo fDis = AccessTools.Field(typeof(TPassive), "DisabledOnLocationTypes")!;
-            pDisabledOnLoc = Expression.Lambda<Func<TPassive, Identifier, bool>>(
-                Expression.Call(Expression.Field(pP, fDis), fDis.FieldType.GetMethod("Contains", new[] { typeof(Identifier) })!, pId),
+            FieldInfo fDis = AccessTools.Field(passiveType, "DisabledOnLocationTypes")!;
+            pDisabledOnLoc = Expression.Lambda<Func<object, Identifier, bool>>(
+                Expression.Call(
+                    Expression.Field(Conv(pP, passiveType), fDis),
+                    fDis.FieldType.GetMethod("Contains", new[] { typeof(Identifier) })!,
+                    pId),
                 pP, pId).Compile();
 
-            pReqsMatch = Expression.Lambda<Func<TResMgr, TPassive, bool>>(
+            pReqsMatch = Expression.Lambda<Func<object, object, bool>>(
                 Expression.Call(
                     AccessTools.Method(reqType, "RequirementsMatch")!,
-                    pMgr,
-                    Expression.Field(pP, AccessTools.Field(typeof(TPassive), "Requirements")!),
-                    Expression.Field(pP, AccessTools.Field(typeof(TPassive), "ConditionalComparison")!),
+                    Conv(pMgr, resMgrType),
+                    Expression.Field(Conv(pP, passiveType), AccessTools.Field(passiveType, "Requirements")!),
+                    Expression.Field(Conv(pP, passiveType), AccessTools.Field(passiveType, "ConditionalComparison")!),
                     Expression.Constant("GetResourceGenerationForResource")),
                 pMgr, pP).Compile();
         }
 
-        public (float Decrease, float Increase) Compute(object ui, object mainResObj)
+        public (float Decrease, float Increase) Compute(object ui, object mainRes)
         {
-            TRes mainRes = (TRes)mainResObj;
             Location mainLoc = getResLoc(mainRes);
-            TResMgr mainMgr = getResMgr(mainRes);
-            TPod mainPod = getMgrPod(mainMgr);
-            List<TRg> rgs = getPodRgs(mainPod);
-            TResMgr? uiMgr = getUiPod(ui) is { } up ? getPodMgr(up) : null;
+            object mainMgr = getResMgr(mainRes);
+            object mainPod = getMgrPod(mainMgr);
+            IList rgs = getPodRgs(mainPod);
+            object? uiMgr = getUiPod(ui) is { } up ? getPodMgr(up) : null;
             float dec = 0f;
             float inc = 0f;
 
             try
             {
-                foreach (TRes resource in findAllRes(mainRes))
+                foreach (object? resource in findAllRes(mainRes))
                 {
+                    if (resource == null) { continue; }
                     Identifier resId = getResId(resource);
                     for (int i = 0; i < rgs.Count; i++)
                     {
-                        TRg rg = rgs[i];
-                        if (!rgIsActive(rg)) { continue; }
+                        object? rg = rgs[i];
+                        if (rg == null || !rgIsActive(rg)) { continue; }
                         float skill = rgSkill(rg);
 
-                        List<TPr> prs = rgProdList(rg);
+                        IList prs = rgProdList(rg);
                         for (int j = 0; j < prs.Count; j++)
                         {
-                            TPr pr = prs[j];
-                            if (prId(pr) != resId || !prMatchesLoc(pr, mainLoc) || !prIsBelowMax(pr, mainMgr, true)) { continue; }
+                            object? pr = prs[j];
+                            if (pr == null || prId(pr) != resId || !prMatchesLoc(pr, mainLoc) || !prIsBelowMax(pr, mainMgr, true)) { continue; }
                             float val = prScaled(pr, skill, mainMgr) * rgDiminish(rg, mainPod);
                             if (val < 0f) { dec += MathF.Abs(val); }
                             else if (val > 0f) { inc += MathF.Abs(val); }
                         }
 
                         if (uiMgr == null) { continue; }
-                        List<TCi> cis = rgConvList(rg);
+                        IList cis = rgConvList(rg);
                         for (int j = 0; j < cis.Count; j++)
                         {
-                            TCi ci = cis[j];
+                            object? ci = cis[j];
+                            if (ci == null) { continue; }
                             bool matchIn = ciResId(ci) == resId;
                             bool matchOut = ciOutRes(ci) == resId;
                             if ((!matchIn && !matchOut) || !rgConvEnabled(rg, ci)) { continue; }
-                            if (getMgrRes(uiMgr, ciResId(ci)) is not TItemRes ir ||
-                                !HasConsumed(ir, ci, skill) ||
-                                !ciMeetsReq(ci, ir))
+                            object? resObj = getMgrRes(uiMgr, ciResId(ci));
+                            if (resObj == null ||
+                                !itemResType.IsInstanceOfType(resObj) ||
+                                !HasConsumed(resObj, ci, skill) ||
+                                !ciMeetsReq(ci, resObj))
                             {
                                 continue;
                             }
@@ -170,30 +245,33 @@ internal sealed partial class HomeAndHarborOpt
                         for (int i = 0; i < locs.Count; i++)
                         {
                             if (locs[i] == mainLoc) { continue; }
-                            TPod pod = getPodForLoc(locs[i]);
+                            object pod = getPodForLoc(locs[i]);
                             if (!getPodOwned(pod)) { continue; }
-                            List<TRg> oRgs = getPodRgs(pod);
+                            IList oRgs = getPodRgs(pod);
                             for (int j = 0; j < oRgs.Count; j++)
                             {
-                                if (!rgIsActive(oRgs[j])) { continue; }
-                                List<TPr> prs = rgProdList(oRgs[j]);
+                                object? oRg = oRgs[j];
+                                if (oRg == null || !rgIsActive(oRg)) { continue; }
+                                IList prs = rgProdList(oRg);
                                 for (int k = 0; k < prs.Count; k++)
                                 {
-                                    if (prId(prs[k]) == resId) { inc += prAmt(prs[k]); }
+                                    object? pr = prs[k];
+                                    if (pr != null && prId(pr) == resId) { inc += prAmt(pr); }
                                 }
                             }
                         }
                     }
 
-                    ImmutableArray<TPassive> pArr = getResPassive(resource);
-                    if (!pArr.IsDefault && pArr.Length > 0)
+                    object pArr = getResPassive(resource);
+                    int pLen = passiveArr.LenOrNegOne(pArr);
+                    if (pLen > 0)
                     {
                         float cur = getResAmt(resource);
-                        TResMgr rMgr = getResMgr(resource);
+                        object rMgr = getResMgr(resource);
                         Identifier locTypeId = mainLoc.Type.Identifier;
-                        for (int i = 0; i < pArr.Length; i++)
+                        for (int i = 0; i < pLen; i++)
                         {
-                            TPassive p = pArr[i];
+                            object p = passiveArr.GetItem(pArr, i);
                             if (pProb(p) < 1f || pDisabledOnLoc(p, locTypeId) || !pReqsMatch(rMgr, p)) { continue; }
                             float next = pCalcGen(p, cur);
                             float diff = next - cur;
@@ -209,14 +287,15 @@ internal sealed partial class HomeAndHarborOpt
             return (dec, inc);
         }
 
-        private bool HasConsumed(TItemRes ir, TCi ci, float skill)
+        private bool HasConsumed(object ir, object ci, float skill)
         {
             scratch.Clear();
-            ImmutableArray<TIp> cons = ciCons(ci);
-            if (cons.IsDefault) { return true; }
-            for (int i = 0; i < cons.Length; i++)
+            object cons = ciCons(ci);
+            int consLen = ipArr.LenOrNegOne(cons);
+            if (consLen < 0) { return true; }
+            for (int i = 0; i < consLen; i++)
             {
-                TIp ip = cons[i];
+                object ip = ipArr.GetItem(cons, i);
                 Identifier itemId = ipItem(ip);
                 if (itemId.IsEmpty) { return false; }
                 float need = ipScaled(ip, skill);
@@ -234,11 +313,12 @@ internal sealed partial class HomeAndHarborOpt
             return true;
         }
 
-        private float SumProd(ImmutableArray<TIp> arr, float skill)
+        private float SumProd(object arr, float skill)
         {
-            if (arr.IsDefault) { return 0f; }
+            int len = ipArr.LenOrNegOne(arr);
+            if (len <= 0) { return 0f; }
             float sum = 0f;
-            for (int i = 0; i < arr.Length; i++) { sum += ipScaled(arr[i], skill); }
+            for (int i = 0; i < len; i++) { sum += ipScaled(ipArr.GetItem(arr, i), skill); }
             return sum;
         }
     }
@@ -255,8 +335,6 @@ internal sealed partial class HomeAndHarborOpt
             ? AccessTools.Method(uiType, "GetResourceGenerationForResource", new[] { resType })
             : null;
         MethodInfo? mUpdInd = uiType != null ? AccessTools.Method(uiType, "UpdateResourceIndicatorVisibilities", Type.EmptyTypes) : null;
-        MethodInfo? mSelectTab = uiType != null ? AccessTools.Method(uiType, "SelectTab") : null;
-        MethodInfo? mOvRefresh = ovType != null ? AccessTools.Method(ovType, "Refresh", Type.EmptyTypes) : null;
         MethodInfo? mResUiUpd = resUiType != null ? AccessTools.Method(resUiType, "UpdateUI", new[] { typeof(float).MakeByRefType() }) : null;
         MethodInfo? mClientUpdRes = s.ResearchManagerType != null ? AccessTools.Method(s.ResearchManagerType, "ClientUpdateResearch") : null;
         MethodInfo? mAddResPts = s.ResearchManagerType != null ? AccessTools.Method(s.ResearchManagerType, "AddResearchPoints", new[] { typeof(int) }) : null;
@@ -264,16 +342,13 @@ internal sealed partial class HomeAndHarborOpt
         bool okSetOpen = ThirdPartyModFingerprintGuard.VerifyCSharpMethod("HomeAndHarbor::OutpostManagementUI.SetOpen", mSetOpen);
         bool okResGen = ThirdPartyModFingerprintGuard.VerifyCSharpMethod("HomeAndHarbor::OutpostManagementUI.GetResourceGenerationForResource", mGetResGen);
         bool okUpdInd = ThirdPartyModFingerprintGuard.VerifyCSharpMethod("HomeAndHarbor::OutpostManagementUI.UpdateResourceIndicatorVisibilities", mUpdInd);
-        bool okSelectTab = ThirdPartyModFingerprintGuard.VerifyCSharpMethod("HomeAndHarbor::OutpostManagementUI.SelectTab", mSelectTab);
-        bool okOvRefresh = ThirdPartyModFingerprintGuard.VerifyCSharpMethod("HomeAndHarbor::OutpostOverviewUI.Refresh", mOvRefresh);
         bool okResUiUpd = ThirdPartyModFingerprintGuard.VerifyCSharpMethod("HomeAndHarbor::OutpostResourcesUI.UpdateUI", mResUiUpd);
         bool okClientUpdRes = ThirdPartyModFingerprintGuard.VerifyCSharpMethod("HomeAndHarbor::ResearchManager.ClientUpdateResearch", mClientUpdRes);
         bool okAddResPts = ThirdPartyModFingerprintGuard.VerifyCSharpMethod("HomeAndHarbor::ResearchManager.AddResearchPoints", mAddResPts);
 
         bool canInd = okSetOpen && okUpdInd;
-        bool canOverview = okSetOpen && okSelectTab && okOvRefresh;
         bool canResUiDefer = okResUiUpd && mResUiUpd != null;
-        if (uiType == null || ovType == null || (!okResGen && !canInd && !canOverview && !canResUiDefer))
+        if (uiType == null || ovType == null || (!okResGen && !canInd && !canResUiDefer))
         {
             return 0;
         }
@@ -285,7 +360,7 @@ internal sealed partial class HomeAndHarborOpt
         }
 
         bool canResGen = okResGen && computeResGen != null;
-        if (!canResGen && !canInd && !canOverview && !canResUiDefer)
+        if (!canResGen && !canInd && !canResUiDefer)
         {
             return 0;
         }
@@ -293,10 +368,8 @@ internal sealed partial class HomeAndHarborOpt
         s.Ui = new ClientUiBindings(
             StaticFieldGet<object?>(uiType, "Instance"),
             FieldGet<object, bool>(uiType, "isOpen"),
-            FieldGet<object, int>(uiType, "selectedTab"),
             FieldGet<object, object?>(uiType, "outpostOverviewUI"),
             FieldGet<object, object?>(uiType, "researchPointsResource"),
-            FieldGet<object, object?>(ovType, "outpostUi"),
             MethodCall<Action<object>>(uiType, "UpdateResourceIndicatorVisibilities"),
             MethodCall<Action<object>>(ovType, "Refresh"),
             computeResGen);
@@ -306,7 +379,7 @@ internal sealed partial class HomeAndHarborOpt
         {
             count += BindResGenFastPath(s, mGetResGen, okSetOpen && okClientUpdRes && okAddResPts, mClientUpdRes, mAddResPts);
         }
-        count += BindOffscreenUiSkips(s, canInd, canOverview, okSetOpen, mUpdInd, mOvRefresh, mSelectTab, mSetOpen);
+        count += BindOffscreenUiSkips(s, canInd, okSetOpen, mUpdInd, mSetOpen);
         if (canResUiDefer)
         {
             count += BindResourcesUiDefer(s, mResUiUpd!);
@@ -341,11 +414,23 @@ internal sealed partial class HomeAndHarborOpt
             }
 
             Type ipType = consType.GetGenericArguments()[0];
-            Type helperType = typeof(ResGenHelper<,,,,,,,,>).MakeGenericType(
-                rgType, prType, ciType, ipType, resType, resMgrType, itemResType, podType, passiveType);
-            object helper = Activator.CreateInstance(helperType, uiType, resUiType, reqType, researchPtType)!;
-            return (Func<object, object, (float, float)>)Delegate.CreateDelegate(
-                typeof(Func<object, object, (float, float)>), helper, helperType.GetMethod("Compute")!);
+            var helper = new ResGenHelper(
+                uiType,
+                resUiType,
+                reqType,
+                researchPtType,
+                podType,
+                resMgrType,
+                rgType,
+                prType,
+                ciType,
+                ipType,
+                resType,
+                itemResType,
+                passiveType,
+                consType,
+                passType);
+            return helper.Compute;
         }
         catch (Exception ex)
         {
@@ -375,11 +460,8 @@ internal sealed partial class HomeAndHarborOpt
     private static int BindOffscreenUiSkips(
         BoundState s,
         bool canInd,
-        bool canOverview,
         bool okSetOpen,
         MethodInfo? mUpdInd,
-        MethodInfo? mOvRefresh,
-        MethodInfo? mSelectTab,
         MethodInfo? mSetOpen)
     {
         int count = 0;
@@ -387,12 +469,7 @@ internal sealed partial class HomeAndHarborOpt
         {
             count += PatchPrefix(s, mUpdInd, nameof(Pre_UpdateResourceIndicatorVisibilities));
         }
-        if (canOverview)
-        {
-            count += PatchPrefix(s, mOvRefresh, nameof(Pre_OutpostOverviewUI_Refresh));
-            count += PatchPostfix(s, mSelectTab, nameof(Post_SelectTab));
-        }
-        if (okSetOpen && (s.AllowResearchCache || canInd || canOverview))
+        if (okSetOpen && (s.AllowResearchCache || canInd))
         {
             count += PatchPostfix(s, mSetOpen, nameof(Post_SetOpen));
         }
@@ -479,30 +556,6 @@ internal sealed partial class HomeAndHarborOpt
         s.DeferredRecalcBoxes.Clear();
     }
 
-    private static bool Pre_OutpostOverviewUI_Refresh(object __instance)
-    {
-        if (state is not { Ui: { } ui } s) { return true; }
-        if (ui.GetOverviewParentUi(__instance) is { } parentUi &&
-            (!ui.GetUiIsOpen(parentUi) || ui.GetUiSelectedTab(parentUi) != 0))
-        {
-            s.OverviewDirty = true;
-            OffscreenUiSkips++;
-            return false;
-        }
-        s.OverviewDirty = false;
-        return true;
-    }
-
-    private static void Post_SelectTab(object __instance)
-    {
-        if (state is not { OverviewDirty: true, Ui: { } ui } s) { return; }
-        if (ui.GetUiIsOpen(__instance) && ui.GetUiSelectedTab(__instance) == 0)
-        {
-            s.OverviewDirty = false;
-            if (ui.GetUiOverview(__instance) is { } ov) { ui.CallOverviewRefresh(ov); }
-        }
-    }
-
     private static void Post_SetOpen(object __instance, bool isOpen)
     {
         if (!isOpen || state is not { Ui: { } ui } s) { return; }
@@ -511,11 +564,6 @@ internal sealed partial class HomeAndHarborOpt
         {
             s.IndicatorsDirty = false;
             ui.CallUiUpdateIndicators(__instance);
-        }
-        if (s.OverviewDirty && ui.GetUiSelectedTab(__instance) == 0)
-        {
-            s.OverviewDirty = false;
-            if (ui.GetUiOverview(__instance) is { } ov) { ui.CallOverviewRefresh(ov); }
         }
     }
 
@@ -551,7 +599,8 @@ internal sealed partial class HomeAndHarborOpt
         return Expression.Lambda<Func<TResult>>(Conv(Expression.Field(null, f), typeof(TResult))).Compile();
     }
 
-    private static Func<TObj, TVal> PropGet<TObj, TVal>(string name) =>
-        BindCall<Func<TObj, TVal>>(AccessTools.PropertyGetter(typeof(TObj), name) ?? throw new MissingMethodException(typeof(TObj).FullName, $"get_{name}"));
+    private static Func<TObj, TVal> PropGet<TObj, TVal>(Type type, string name) =>
+        BindCall<Func<TObj, TVal>>(
+            AccessTools.PropertyGetter(type, name) ?? throw new MissingMethodException(type.FullName, $"get_{name}"));
 }
 #endif

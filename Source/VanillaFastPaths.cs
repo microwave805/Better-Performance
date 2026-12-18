@@ -166,6 +166,7 @@ internal static class VanillaFastPaths
     public static void OnRoundBoundary()
     {
 #if CLIENT
+        soundRetryStates?.Clear();
         soundRetryStates = null;
         if (patched)
         {
@@ -185,6 +186,7 @@ internal static class VanillaFastPaths
         seLoopSoundRef = null;
         seIsSoundSelectionModeAll = null;
         sePlaySoundCoroutineRef = null;
+        soundRetryStates?.Clear();
         soundRetryStates = null;
         trackedSoundPlayerPlaySound = null;
         trackedStatusEffectPlaySound = null;

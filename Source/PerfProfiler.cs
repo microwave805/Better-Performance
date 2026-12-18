@@ -85,7 +85,7 @@ internal static class PerfProfiler
         public long OutpostAllocBytes;
     }
 
-    private struct CharSubHookState
+    internal struct CharSubHookState
     {
         public long StartTicks;
         public long StartAlloc;
@@ -1318,7 +1318,7 @@ internal static class PerfProfiler
             profilerHarmony ??= new Harmony("BaroTurbo.PerfProfiler");
             h = profilerHarmony;
         }
-        h.UnpatchSelf();
+        BaroTurboPlugin.SafeUnpatchAll(h);
         luaCsThinkPatched = false;
         dhdUpdatePatched = false;
         charProjSpecPatched = charApplySePatched = charInvTransPatched = charInvTransUsingOptHelper = charControlPatched = charMustDeselectPatched = false;
@@ -1370,11 +1370,8 @@ internal static class PerfProfiler
         charApplySePatched = TryPatch(AccessTools.Method(typeof(Character), nameof(Character.ApplyStatusEffects), new[] { typeof(ActionType), typeof(float), typeof(Limb), typeof(ISerializableEntity) }), nameof(CharSubPre), nameof(CharApplySePost));
         if (CharacterAndAfflictionOpt.UpdateTranspilerApplied)
         {
-            charInvTransPatched = TryPatch(
-                AccessTools.Method(typeof(CharacterAndAfflictionOpt), nameof(CharacterAndAfflictionOpt.UpdateInventoryItemTransforms), new[] { typeof(Character) }),
-                nameof(CharSubPre),
-                nameof(CharInvTransPost));
-            charInvTransUsingOptHelper = charInvTransPatched;
+            charInvTransPatched = true;
+            charInvTransUsingOptHelper = true;
         }
         if (!charInvTransPatched)
         {
@@ -1545,13 +1542,13 @@ internal static class PerfProfiler
         {
             if (profilerHarmony != null)
             {
-                profilerHarmony.UnpatchSelf();
+                BaroTurboPlugin.SafeUnpatchAll(profilerHarmony);
                 profilerHarmony = null;
             }
             Harmony? h = BaroTurboPlugin.HarmonyProvider?.GetHarmony();
             if (h != null && h.Id.StartsWith("BaroTurbo.", StringComparison.Ordinal))
             {
-                h.UnpatchSelf();
+                BaroTurboPlugin.SafeUnpatchAll(h);
             }
         }
         catch (Exception ex)
@@ -1971,6 +1968,14 @@ internal static class PerfProfiler
         }
         EndCharSubAt(bucket, state, Stopwatch.GetTimestamp(), GC.GetAllocatedBytesForCurrentThread());
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void BeginCharInvTransOpt(out CharSubHookState state) =>
+        BeginCharSub(out state, countCall: true);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void EndCharInvTransOpt(CharSubHookState state) =>
+        EndCharSub(CharSubBucket.UpdateInvTransforms, state);
 
     private static void CharSubPre(out CharSubHookState __state) => BeginCharSub(out __state, countCall: true);
 

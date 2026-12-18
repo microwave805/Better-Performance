@@ -51,7 +51,7 @@ internal readonly struct RuntimeStatusSnapshot
 public sealed class BaroTurboPlugin : IBarotraumaPlugin
 {
     internal const string DisplayName = "Better Performance";
-    internal const string Version = "1.1.0";
+    internal const string Version = "1.1.1";
 
     internal static IDebugConsole? ConsoleService;
     internal static IHarmonyProvider HarmonyProvider = null!;
@@ -103,7 +103,7 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
 #endif
     private static bool triedLateLuaCsBind;
     private static bool lastRoundRunning;
-    private bool initialized;
+    private bool disposed;
 
     internal static int GetIlSkippedModuleCount()
     {
@@ -258,13 +258,62 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
         }
     }
 
+    internal static void SafeUnpatchAll(Harmony? harmony)
+    {
+        if (harmony == null) { return; }
+
+        List<MethodBase> methods;
+        try
+        {
+            methods = new List<MethodBase>(harmony.GetPatchedMethods());
+        }
+        catch (Exception ex)
+        {
+            LogWarning($"Failed enumerating patched methods for {harmony.Id}: {ex.Message}");
+            try
+            {
+                harmony.UnpatchSelf();
+            }
+            catch (Exception fallbackEx)
+            {
+                LogWarning($"Fallback UnpatchSelf failed for {harmony.Id}: {fallbackEx.Message}");
+            }
+            return;
+        }
+
+        string id = harmony.Id;
+        for (int i = 0; i < methods.Count; i++)
+        {
+            MethodBase? method = methods[i];
+            if (method == null) { continue; }
+            try
+            {
+                harmony.Unpatch(method, HarmonyPatchType.All, id);
+            }
+            catch (Exception ex)
+            {
+                string methodName = method.DeclaringType != null
+                    ? $"{method.DeclaringType.Name}.{method.Name}"
+                    : method.Name;
+                LogWarning($"Failed unpatching {methodName} ({id}): {ex.Message}");
+            }
+        }
+    }
+
     internal static void LogWarning(string msg)
     {
-        ConsoleService?.AddWarning($"{DisplayName}: {msg}");
+        try
+        {
+            ConsoleService?.AddWarning($"{DisplayName}: {msg}");
+        }
+        catch
+        {
+        }
     }
 
     public void Init()
     {
+        disposed = false;
         ConsoleService = PluginServiceProvider.GetService<IDebugConsole>();
         HarmonyProvider = PluginServiceProvider.GetService<IHarmonyProvider>();
         HookService = PluginServiceProvider.GetService<ISimpleHookService>();
@@ -320,7 +369,6 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
 #endif
 
         ConsoleService?.NewMessage($"{DisplayName} {Version}: Native plugin initialized.", Color.LimeGreen);
-        initialized = true;
     }
 
     public void OnContentLoaded()
@@ -491,7 +539,7 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
             {
                 if (VanillaFastPaths.IsPatched || GetModulePatchedCount() > 0)
                 {
-                    vanillaHarmony.UnpatchSelf();
+                    SafeUnpatchAll(vanillaHarmony);
                     VanillaFastPaths.ResetPatchState();
                 }
                 for (int i = 0; i < modules.Length; i++)
@@ -698,16 +746,26 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
 
     public void Dispose()
     {
-        if (!initialized) { return; }
+        if (disposed) { return; }
+        disposed = true;
+
         PerfProfiler.StopAndCleanup();
         BetterPerformanceSettings.ClearSubscribers();
-        try { vanillaHarmony?.UnpatchSelf(); } catch { }
+        SafeUnpatchAll(vanillaHarmony);
+        vanillaHarmony = null;
         VanillaFastPaths.ResetPatchState();
         for (int i = 0; i < modules.Length; i++)
         {
-            if (moduleUnsafeAccessorState[i] != ModuleAccessorState.Passed) { continue; }
-            try { modules[i].OnUnpatched(); } catch { }
+            try
+            {
+                modules[i].OnUnpatched();
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"{modules[i].Name} cleanup failed during unload: {ex.Message}");
+            }
         }
+        HomeAndHarborOpt.ClearUnloadTracking();
         Array.Clear(moduleUnsafeAccessorState, 0, moduleUnsafeAccessorState.Length);
         Array.Clear(moduleSkipReasons, 0, moduleSkipReasons.Length);
         vanillaFastPathsSkippedByIl = false;
@@ -716,15 +774,26 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
         ThirdPartyModFingerprintGuard.ForceIgnoreFingerprints = false;
         ThirdPartyModFingerprintGuard.Enabled = true;
         ThirdPartyModFingerprintGuard.ResetSkipped();
-        try { luaCsHarmony?.UnpatchSelf(); } catch { }
+        SafeUnpatchAll(luaCsHarmony);
+        luaCsHarmony = null;
         LuaCsFastPath.OnUnpatched();
+        ThirdPartyModFingerprintGuard.ClearCaches();
 #if CLIENT
-        try { uiHarmony?.UnpatchSelf(); } catch { }
+        SafeUnpatchAll(uiHarmony);
         uiHarmony = null;
         BetterPerformanceCommands.OnClientConsolePermissionUnpatched();
-        ClientPauseMenuSettingsUi.OnUnpatched();
+        try
+        {
+            ClientPauseMenuSettingsUi.OnUnpatched();
+        }
+        catch (Exception ex)
+        {
+            LogWarning($"ClientPauseMenuSettingsUi cleanup failed during unload: {ex.Message}");
+        }
 #endif
+        ConsoleService = null;
+        HarmonyProvider = null!;
+        HookService = null!;
         lastRoundRunning = false;
-        initialized = false;
     }
 }

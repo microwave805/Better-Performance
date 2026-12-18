@@ -10,7 +10,7 @@ namespace BaroTurbo;
 
 internal static class VanillaMethodFingerprintGuard
 {
-    internal static readonly Version TargetGameVersion = new(1, 15, 38, 1);
+    internal static readonly Version TargetGameVersion = new(1, 15, 40, 0);
     internal const ulong FnvOffsetBasis = 14695981039346656037UL;
     private const ulong FnvPrime = 1099511628211UL;
     private const int MaxRecursiveLambdaHashDepth = 4;

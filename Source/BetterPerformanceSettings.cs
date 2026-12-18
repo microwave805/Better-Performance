@@ -17,12 +17,6 @@ internal sealed class BetterPerformanceConfig
 
 internal static class BetterPerformanceSettings
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true,
-    };
-
     internal static event Action? Changed;
 
     internal static string GetDataPath(string fileName) => Path.Combine(
@@ -49,10 +43,37 @@ internal static class BetterPerformanceSettings
         try
         {
             string json = File.ReadAllText(path, Encoding.UTF8);
-            BetterPerformanceConfig? cfg = JsonSerializer.Deserialize<BetterPerformanceConfig>(json, JsonOptions);
-            if (cfg == null)
+            using JsonDocument doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
             {
+                if (doc.RootElement.ValueKind != JsonValueKind.Null)
+                {
+                    BaroTurboPlugin.LogWarning($"Failed loading settings from {path}: expected JSON object, got {doc.RootElement.ValueKind}.");
+                }
                 return new BetterPerformanceConfig();
+            }
+
+            var cfg = new BetterPerformanceConfig();
+            foreach (JsonProperty prop in doc.RootElement.EnumerateObject())
+            {
+                if (prop.Name.Equals("OptimizationsEnabled", StringComparison.OrdinalIgnoreCase))
+                {
+                    cfg.OptimizationsEnabled = prop.Value.GetBoolean();
+                }
+                else if (prop.Name.Equals("ThirdPartyModOptimizationsEnabled", StringComparison.OrdinalIgnoreCase))
+                {
+                    cfg.ThirdPartyModOptimizationsEnabled = prop.Value.GetBoolean();
+                }
+#if CLIENT
+                else if (prop.Name.Equals("HudCacheEnabled", StringComparison.OrdinalIgnoreCase))
+                {
+                    cfg.HudCacheEnabled = prop.Value.GetBoolean();
+                }
+                else if (prop.Name.Equals("FrameLimitMode", StringComparison.OrdinalIgnoreCase))
+                {
+                    cfg.FrameLimitMode = prop.Value.GetInt32();
+                }
+#endif
             }
 
 #if CLIENT
@@ -157,8 +178,20 @@ internal static class BetterPerformanceSettings
                 Directory.CreateDirectory(dir);
             }
 
-            string json = JsonSerializer.Serialize(cfg, JsonOptions);
-            File.WriteAllText(tmpPath, json, Encoding.UTF8);
+            using var ms = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
+            {
+                writer.WriteStartObject();
+                writer.WriteBoolean("OptimizationsEnabled", cfg.OptimizationsEnabled);
+                writer.WriteBoolean("ThirdPartyModOptimizationsEnabled", cfg.ThirdPartyModOptimizationsEnabled);
+#if CLIENT
+                writer.WriteBoolean("HudCacheEnabled", cfg.HudCacheEnabled);
+                writer.WriteNumber("FrameLimitMode", cfg.FrameLimitMode);
+#endif
+                writer.WriteEndObject();
+            }
+
+            File.WriteAllBytes(tmpPath, ms.ToArray());
             File.Move(tmpPath, path, overwrite: true);
         }
         catch (Exception ex)

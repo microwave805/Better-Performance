@@ -10,9 +10,9 @@
     <BuildTarget>Client</BuildTarget>
     <AssemblyName>BetterPerformance.Client</AssemblyName>
     <RootNamespace>BaroTurbo</RootNamespace>
-    <Version>1.1.0.0</Version>
-    <AssemblyVersion>1.1.0.0</AssemblyVersion>
-    <FileVersion>1.1.0.0</FileVersion>
+    <Version>1.1.1.0</Version>
+    <AssemblyVersion>1.1.1.0</AssemblyVersion>
+    <FileVersion>1.1.1.0</FileVersion>
     <Company>microwave</Company>
     <Authors>microwave</Authors>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -24,11 +24,11 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
-    <AssemblyMetadata Include="GameVersion" Value="1.15.38.1" />
+    <AssemblyMetadata Include="GameVersion" Value="1.15.40.0" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Barotrauma.ReferenceAssemblies.Vanilla" Version="1.15.38.1" PrivateAssets="all" />
-    <PackageReference Include="Barotrauma.ReferenceAssemblies.Libraries" Version="1.15.38.1" PrivateAssets="all" />
+    <PackageReference Include="Barotrauma.ReferenceAssemblies.Vanilla" Version="1.15.40.2" PrivateAssets="all" />
+    <PackageReference Include="Barotrauma.ReferenceAssemblies.Libraries" Version="1.15.40.2" PrivateAssets="all" />
     <PackageReference Include="HarmonyX" Version="2.16.0" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="System.Collections.Immutable" Version="9.0.0" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>

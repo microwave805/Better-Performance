@@ -760,15 +760,23 @@ internal sealed class RagdollAndSimplePhysicsOpt : ITurboModule
             if (chars == null) { return; }
             for (int i = 0; i < chars.Count; i++)
             {
-                AnimController? anim = chars[i]?.AnimController;
-                if (anim != null && simpleStates.TryGetValue(anim, out SimpleRagdollState? st) && st.SleptByOpt)
+                try
                 {
-                    st.WakeCollider(anim);
+                    AnimController? anim = chars[i]?.AnimController;
+                    if (anim != null && simpleStates.TryGetValue(anim, out SimpleRagdollState? st) && st.SleptByOpt)
+                    {
+                        st.WakeCollider(anim);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    BaroTurboPlugin.LogWarning($"RagdollAndSimplePhysicsOpt wake failed during unload: {ex.Message}");
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
+            BaroTurboPlugin.LogWarning($"RagdollAndSimplePhysicsOpt wake failed during unload: {ex.Message}");
         }
     }
 

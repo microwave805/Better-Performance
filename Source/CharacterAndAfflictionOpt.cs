@@ -829,6 +829,7 @@ internal sealed class CharacterAndAfflictionOpt : ITurboModule
 
 #if CLIENT
         controllerCanPutSelectedCharacterInside = null;
+        controllerMsgCache?.Clear();
         controllerMsgCache = null;
         invUpdateSlotTranspilerApplied = false;
         equipButtonTranspilerApplied = false;
@@ -860,7 +861,9 @@ internal sealed class CharacterAndAfflictionOpt : ITurboModule
         invGetSubInventory = null;
         pruneSubSlotScratch.Clear();
         Array.Clear(cachedPlusCountTexts, 0, cachedPlusCountTexts.Length);
+        hiddenCountCache?.Clear();
         hiddenCountCache = null;
+        statusIconTooltipCache?.Clear();
         statusIconTooltipCache = null;
 #endif
     }
@@ -907,8 +910,11 @@ internal sealed class CharacterAndAfflictionOpt : ITurboModule
         }
 #if CLIENT
         hudBrokenItemsList = null;
+        hiddenCountCache?.Clear();
         hiddenCountCache = null;
+        statusIconTooltipCache?.Clear();
         statusIconTooltipCache = null;
+        controllerMsgCache?.Clear();
         controllerMsgCache = patched && controllerCanPutSelectedCharacterInside != null
             ? new ConditionalWeakTable<Controller, ControllerMsgCache>()
             : null;
@@ -1886,7 +1892,7 @@ internal sealed class CharacterAndAfflictionOpt : ITurboModule
             __result = false;
             return false;
         }
-        if (!item.IsInteractable(character))
+        if (!item.IsInteractable(character, item.ProstheticSwappableIndex >= 0))
         {
             __result = false;
             return false;
@@ -2178,26 +2184,42 @@ internal sealed class CharacterAndAfflictionOpt : ITurboModule
 
     public static void UpdateInventoryItemTransforms(Character c)
     {
-        CharacterInventory? inv = c.Inventory;
-        var getSlots = inventorySlotsRef;
-        var getSlotItems = itemSlotItemsRef;
-        if (inv == null || getSlots == null || getSlotItems == null) { return; }
-
-        MovingInventoryTransformUpdates++;
-
-        Inventory.ItemSlot[] slots = getSlots(inv);
-        int slotCount = Math.Min(inv.Capacity, slots.Length);
-        Vector2 simPos = c.SimPosition;
-        Submarine? sub = c.Submarine;
-        for (int i = 0; i < slotCount; i++)
+        PerfProfiler.CharSubHookState profState = default;
+        if (PerfProfiler.IsCapturing)
         {
-            List<Item> items = getSlotItems(slots[i]);
-            int count = items.Count;
-            for (int j = 0; j < count; j++)
+            PerfProfiler.BeginCharInvTransOpt(out profState);
+        }
+
+        try
+        {
+            CharacterInventory? inv = c.Inventory;
+            var getSlots = inventorySlotsRef;
+            var getSlotItems = itemSlotItemsRef;
+            if (inv == null || getSlots == null || getSlotItems == null) { return; }
+
+            MovingInventoryTransformUpdates++;
+
+            Inventory.ItemSlot[] slots = getSlots(inv);
+            int slotCount = Math.Min(inv.Capacity, slots.Length);
+            Vector2 simPos = c.SimPosition;
+            Submarine? sub = c.Submarine;
+            for (int i = 0; i < slotCount; i++)
             {
-                Item item = items[j];
-                if (item == null || item.body == null || item.body.Enabled) { continue; }
-                item.SetTransform(simPos, 0.0f, forceSubmarine: sub);
+                List<Item> items = getSlotItems(slots[i]);
+                int count = items.Count;
+                for (int j = 0; j < count; j++)
+                {
+                    Item item = items[j];
+                    if (item == null || item.body == null || item.body.Enabled) { continue; }
+                    item.SetTransform(simPos, 0.0f, forceSubmarine: sub);
+                }
+            }
+        }
+        finally
+        {
+            if (profState.Mode != 0)
+            {
+                PerfProfiler.EndCharInvTransOpt(profState);
             }
         }
     }

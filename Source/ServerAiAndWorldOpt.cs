@@ -2522,7 +2522,7 @@ internal sealed class ServerAiAndWorldOpt : ITurboModule
             {
                 Gap gap = gaps[i];
                 if (gap == null || gap.ConnectedWall == null || gap.ConnectedDoor != null || gap.Open <= 0.0f) { continue; }
-                if (AIObjectiveFixLeaks.IsValidTarget(gap, character, allowInAnySub: false, allowInFriendlySubs: true))
+                if (AIObjectiveFixLeaks.IsValidTarget(gap, character))
                 {
                     if (AddTargetsFast<AIObjectiveFixLeaks, Gap>(character, gap) && newOrder == null && !gap.IsRoomToRoom)
                     {
@@ -2569,7 +2569,7 @@ internal sealed class ServerAiAndWorldOpt : ITurboModule
                     {
                         Item item = hullRepairables[i];
                         if (item.CurrentHull != hull) { continue; }
-                        if (AIObjectiveRepairItems.IsValidTarget(item, character, allowInAnySub: false, allowInFriendlySubs: true))
+                        if (AIObjectiveRepairItems.IsValidTarget(item, character))
                         {
                             if (!HasRepairableBelowIconThreshold(item)) { continue; }
                             if (AddTargetsFast<AIObjectiveRepairItems, Item>(character, item)
@@ -5204,6 +5204,20 @@ internal sealed class ServerAiAndWorldOpt : ITurboModule
         return false;
     }
 
+    private static bool HullHasOpenOuterLeak(Hull hull)
+    {
+        List<Gap> gaps = hull.ConnectedGaps;
+        for (int i = 0; i < gaps.Count; i++)
+        {
+            Gap gap = gaps[i];
+            if (!gap.IsRoomToRoom && gap.Open > 0.55f)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static bool NeedsDivingGearFast(HumanAIController ai, Hull? hull, out bool needsSuit, AIObjectiveManager? objectiveManager = null)
     {
         needsSuit = false;
@@ -5212,14 +5226,27 @@ internal sealed class ServerAiAndWorldOpt : ITurboModule
         bool hasOpenOuterLeak = false;
         if (hull != null)
         {
-            List<Gap> gaps = hull.ConnectedGaps;
-            for (int i = 0; i < gaps.Count; i++)
+            IEnumerable<Hull> connectedHulls = hull.GetConnectedHulls(includingThis: true, searchDepth: 5, ignoreClosedGaps: true);
+            if (connectedHulls is HashSet<Hull> connectedSet)
             {
-                Gap gap = gaps[i];
-                if (!gap.IsRoomToRoom && gap.Open > 0.9f)
+                foreach (Hull connectedHull in connectedSet)
                 {
-                    hasOpenOuterLeak = true;
-                    break;
+                    if (HullHasOpenOuterLeak(connectedHull))
+                    {
+                        hasOpenOuterLeak = true;
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                foreach (Hull connectedHull in connectedHulls)
+                {
+                    if (HullHasOpenOuterLeak(connectedHull))
+                    {
+                        hasOpenOuterLeak = true;
+                        break;
+                    }
                 }
             }
         }
@@ -5230,6 +5257,7 @@ internal sealed class ServerAiAndWorldOpt : ITurboModule
             {
                 needsSuit = hull == null
                     || hull.LethalPressure > 0.0f
+                    || hasOpenOuterLeak
                     || (objectiveManager?.CurrentOrder is AIObjectiveOperateItem operateItem && operateItem.GetTarget()?.Item.CurrentHull == hull);
             }
             return needsAir || needsSuit;

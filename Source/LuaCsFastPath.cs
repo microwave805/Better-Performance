@@ -778,7 +778,7 @@ internal static class LuaCsFastPath
 
         if (bound)
         {
-            try { harmony.UnpatchSelf(); } catch { }
+            BaroTurboPlugin.SafeUnpatchAll(harmony);
             ClearPatcherState(unpatchFromHarmony: false, clearHookPatch: true);
             ClearItemExtensionsState(unpatchFromHarmony: false);
             ClearMakeFieldAccessibleState(unpatchFromHarmony: false);
