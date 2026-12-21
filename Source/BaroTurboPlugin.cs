@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading;
 using Barotrauma;
 #if SERVER
 using Barotrauma.Networking;
@@ -51,7 +52,8 @@ internal readonly struct RuntimeStatusSnapshot
 public sealed class BaroTurboPlugin : IBarotraumaPlugin
 {
     internal const string DisplayName = "Better Performance";
-    internal const string Version = "1.1.1";
+    internal const string Version = "1.1.2";
+    internal const string InitializingMessage = $"{DisplayName}: Plugin is still initializing; try again after loading finishes.";
 
     internal static IDebugConsole? ConsoleService;
     internal static IHarmonyProvider HarmonyProvider = null!;
@@ -96,14 +98,24 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
     private static string? vanillaFastPathsSkipReason;
     private static bool forceIgnoreVersionFingerprints;
 
+    private enum ActivationState : int
+    {
+        NotLoaded = 0,
+        PendingMainThread = 1,
+        Active = 2,
+        Disposed = 3,
+    }
+
     private static Harmony? luaCsHarmony;
     private static Harmony? vanillaHarmony;
 #if CLIENT
     private static Harmony? uiHarmony;
 #endif
+    private static int activationState;
     private static bool triedLateLuaCsBind;
     private static bool lastRoundRunning;
-    private bool disposed;
+
+    internal static bool IsActivated => Volatile.Read(ref activationState) == (int)ActivationState.Active;
 
     internal static int GetIlSkippedModuleCount()
     {
@@ -311,9 +323,24 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
         }
     }
 
+#if CLIENT
+    private static void LogError(string msg, Exception ex)
+    {
+        try
+        {
+            ConsoleService?.ThrowError($"{DisplayName}: {msg}", ex);
+        }
+        catch
+        {
+        }
+    }
+#endif
+
     public void Init()
     {
-        disposed = false;
+        Volatile.Write(ref activationState, (int)ActivationState.NotLoaded);
+        triedLateLuaCsBind = false;
+        lastRoundRunning = false;
         ConsoleService = PluginServiceProvider.GetService<IDebugConsole>();
         HarmonyProvider = PluginServiceProvider.GetService<IHarmonyProvider>();
         HookService = PluginServiceProvider.GetService<ISimpleHookService>();
@@ -371,7 +398,34 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
         ConsoleService?.NewMessage($"{DisplayName} {Version}: Native plugin initialized.", Color.LimeGreen);
     }
 
+#if CLIENT
+    private static bool IsClientStartupComplete() =>
+        GameMain.Instance is { HasLoaded: true } &&
+        ReferenceEquals(Thread.CurrentThread, GameMain.MainThread);
+#endif
+
     public void OnContentLoaded()
+    {
+#if CLIENT
+        if (!IsClientStartupComplete())
+        {
+            Interlocked.CompareExchange(
+                ref activationState,
+                (int)ActivationState.PendingMainThread,
+                (int)ActivationState.NotLoaded);
+            return;
+        }
+#endif
+        if (Interlocked.CompareExchange(
+                ref activationState,
+                (int)ActivationState.Active,
+                (int)ActivationState.NotLoaded) == (int)ActivationState.NotLoaded)
+        {
+            ActivatePluginContent();
+        }
+    }
+
+    private static void ActivatePluginContent()
     {
         triedLateLuaCsBind = false;
 #if CLIENT
@@ -473,6 +527,36 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
 
     private static void OnPreUpdate(float deltaTime)
     {
+        int state = Volatile.Read(ref activationState);
+        if (state == (int)ActivationState.Disposed || state == (int)ActivationState.NotLoaded)
+        {
+            return;
+        }
+#if CLIENT
+        if (GameMain.Instance is not { HasLoaded: true })
+        {
+            return;
+        }
+        if (state == (int)ActivationState.PendingMainThread)
+        {
+            if (Interlocked.CompareExchange(
+                    ref activationState,
+                    (int)ActivationState.Active,
+                    (int)ActivationState.PendingMainThread) != (int)ActivationState.PendingMainThread)
+            {
+                return;
+            }
+            try
+            {
+                ActivatePluginContent();
+            }
+            catch (Exception ex)
+            {
+                LogError("Failed to activate plugin content", ex);
+            }
+        }
+#endif
+
         bool roundRunning = GameMain.GameSession is { IsRunning: true };
         if (roundRunning != lastRoundRunning)
         {
@@ -732,6 +816,12 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
 
     private static void HandleServerTurboCommandByClient(Client client, Vector2 cursorPos, string[] args)
     {
+        if (!IsActivated)
+        {
+            ConsoleService?.NewMessage(InitializingMessage, Color.Yellow);
+            SendToClientConsole(client, "[SV] " + InitializingMessage, Color.Yellow);
+            return;
+        }
         string reply = BetterPerformanceCommands.Execute(args, out Color color);
         ConsoleService?.NewMessage(reply, color);
         SendToClientConsole(client, "[SV] " + reply, color);
@@ -740,60 +830,72 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
 
     private static void HandleTurboCommand(string[] args)
     {
+        if (!IsActivated)
+        {
+            ConsoleService?.NewMessage(InitializingMessage, Color.Yellow);
+            return;
+        }
         string reply = BetterPerformanceCommands.Execute(args, out Color color);
         ConsoleService?.NewMessage(reply, color);
     }
 
     public void Dispose()
     {
-        if (disposed) { return; }
-        disposed = true;
+        int prevState = Interlocked.Exchange(ref activationState, (int)ActivationState.Disposed);
+        if (prevState == (int)ActivationState.Disposed) { return; }
 
-        PerfProfiler.StopAndCleanup();
         BetterPerformanceSettings.ClearSubscribers();
-        SafeUnpatchAll(vanillaHarmony);
-        vanillaHarmony = null;
-        VanillaFastPaths.ResetPatchState();
-        for (int i = 0; i < modules.Length; i++)
+        PerfProfiler.StopAndCleanup();
+        if (prevState == (int)ActivationState.Active)
         {
+            SafeUnpatchAll(vanillaHarmony);
+            VanillaFastPaths.ResetPatchState();
+            for (int i = 0; i < modules.Length; i++)
+            {
+                try
+                {
+                    modules[i].OnUnpatched();
+                }
+                catch (Exception ex)
+                {
+                    LogWarning($"{modules[i].Name} cleanup failed during unload: {ex.Message}");
+                }
+            }
+            HomeAndHarborOpt.ClearUnloadTracking();
+            Array.Clear(moduleUnsafeAccessorState, 0, moduleUnsafeAccessorState.Length);
+            Array.Clear(moduleSkipReasons, 0, moduleSkipReasons.Length);
+            vanillaFastPathsSkippedByIl = false;
+            vanillaFastPathsSkipReason = null;
+            forceIgnoreVersionFingerprints = false;
+            ThirdPartyModFingerprintGuard.ForceIgnoreFingerprints = false;
+            ThirdPartyModFingerprintGuard.Enabled = true;
+            ThirdPartyModFingerprintGuard.ResetSkipped();
+            SafeUnpatchAll(luaCsHarmony);
+            LuaCsFastPath.OnUnpatched();
+            ThirdPartyModFingerprintGuard.ClearCaches();
+#if CLIENT
+            SafeUnpatchAll(uiHarmony);
+            BetterPerformanceCommands.OnClientConsolePermissionUnpatched();
             try
             {
-                modules[i].OnUnpatched();
+                ClientPauseMenuSettingsUi.OnUnpatched();
             }
             catch (Exception ex)
             {
-                LogWarning($"{modules[i].Name} cleanup failed during unload: {ex.Message}");
+                LogWarning($"ClientPauseMenuSettingsUi cleanup failed during unload: {ex.Message}");
             }
+#endif
         }
-        HomeAndHarborOpt.ClearUnloadTracking();
-        Array.Clear(moduleUnsafeAccessorState, 0, moduleUnsafeAccessorState.Length);
-        Array.Clear(moduleSkipReasons, 0, moduleSkipReasons.Length);
-        vanillaFastPathsSkippedByIl = false;
-        vanillaFastPathsSkipReason = null;
-        forceIgnoreVersionFingerprints = false;
-        ThirdPartyModFingerprintGuard.ForceIgnoreFingerprints = false;
-        ThirdPartyModFingerprintGuard.Enabled = true;
-        ThirdPartyModFingerprintGuard.ResetSkipped();
-        SafeUnpatchAll(luaCsHarmony);
+
+        vanillaHarmony = null;
         luaCsHarmony = null;
-        LuaCsFastPath.OnUnpatched();
-        ThirdPartyModFingerprintGuard.ClearCaches();
 #if CLIENT
-        SafeUnpatchAll(uiHarmony);
         uiHarmony = null;
-        BetterPerformanceCommands.OnClientConsolePermissionUnpatched();
-        try
-        {
-            ClientPauseMenuSettingsUi.OnUnpatched();
-        }
-        catch (Exception ex)
-        {
-            LogWarning($"ClientPauseMenuSettingsUi cleanup failed during unload: {ex.Message}");
-        }
 #endif
         ConsoleService = null;
         HarmonyProvider = null!;
         HookService = null!;
         lastRoundRunning = false;
+        triedLateLuaCsBind = false;
     }
 }

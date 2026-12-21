@@ -34,13 +34,20 @@ internal static class ClientPauseMenuSettingsUi
             null);
         if (mTogglePauseMenu == null) { return; }
 
-        harmony.Patch(
-            mTogglePauseMenu,
-            postfix: new HarmonyMethod(typeof(ClientPauseMenuSettingsUi), nameof(Post_GUI_TogglePauseMenu))
-            {
-                priority = Priority.Low
-            });
-        patched = true;
+        try
+        {
+            harmony.Patch(
+                mTogglePauseMenu,
+                postfix: new HarmonyMethod(typeof(ClientPauseMenuSettingsUi), nameof(Post_GUI_TogglePauseMenu))
+                {
+                    priority = Priority.Low
+                });
+            patched = true;
+        }
+        catch (Exception ex)
+        {
+            BaroTurboPlugin.LogWarning($"Failed patching GUI.TogglePauseMenu: {ex.Message}");
+        }
     }
 
     internal static void OnTick()

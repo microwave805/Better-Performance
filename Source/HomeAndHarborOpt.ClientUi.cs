@@ -329,6 +329,7 @@ internal sealed partial class HomeAndHarborOpt
         Type? ovType = dlcAsm.GetType("HomeAndHarbor.OutpostOverviewUI");
         Type? resUiType = dlcAsm.GetType("HomeAndHarbor.OutpostResourcesUI");
         Type? resType = dlcAsm.GetType("HomeAndHarbor.Resource");
+        Type? rmType = dlcAsm.GetType("HomeAndHarbor.ResearchManager");
 
         MethodInfo? mSetOpen = uiType != null ? AccessTools.Method(uiType, "SetOpen", new[] { typeof(bool) }) : null;
         MethodInfo? mGetResGen = uiType != null && resType != null
@@ -336,8 +337,8 @@ internal sealed partial class HomeAndHarborOpt
             : null;
         MethodInfo? mUpdInd = uiType != null ? AccessTools.Method(uiType, "UpdateResourceIndicatorVisibilities", Type.EmptyTypes) : null;
         MethodInfo? mResUiUpd = resUiType != null ? AccessTools.Method(resUiType, "UpdateUI", new[] { typeof(float).MakeByRefType() }) : null;
-        MethodInfo? mClientUpdRes = s.ResearchManagerType != null ? AccessTools.Method(s.ResearchManagerType, "ClientUpdateResearch") : null;
-        MethodInfo? mAddResPts = s.ResearchManagerType != null ? AccessTools.Method(s.ResearchManagerType, "AddResearchPoints", new[] { typeof(int) }) : null;
+        MethodInfo? mClientUpdRes = rmType != null ? AccessTools.Method(rmType, "ClientUpdateResearch") : null;
+        MethodInfo? mAddResPts = rmType != null ? AccessTools.Method(rmType, "AddResearchPoints", new[] { typeof(int) }) : null;
 
         bool okSetOpen = ThirdPartyModFingerprintGuard.VerifyCSharpMethod("HomeAndHarbor::OutpostManagementUI.SetOpen", mSetOpen);
         bool okResGen = ThirdPartyModFingerprintGuard.VerifyCSharpMethod("HomeAndHarbor::OutpostManagementUI.GetResourceGenerationForResource", mGetResGen);

@@ -4,10 +4,8 @@ using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
-using System.Xml.Linq;
 using Barotrauma;
 using Barotrauma.Items.Components;
-using Barotrauma.Plugins;
 using HarmonyLib;
 
 namespace BaroTurbo;
@@ -30,7 +28,6 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
     private static WeakReference<Assembly>? lastProbedAsm;
 
     internal static long ResGenFastHits;
-    internal static long ResearchMgrFastHits;
     internal static long OffscreenUiSkips;
     internal static long CreatureUpdateFastHits;
 
@@ -178,8 +175,6 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
         public readonly WeakReference<Assembly> Asm;
         public readonly Harmony DlcHarmony = new("BaroTurbo.HomeAndHarborOpt");
         public int PatchedCount;
-        public Type? ResearchManagerType;
-        public Func<object>? CreateResearchManager;
         public bool FastHashComparerActive;
         public Action? RestoreHashCacheComparer;
         public Action<ItemComponent, float, BoundState>? UpdateCreature;
@@ -258,7 +253,6 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
     public void ResetCounters()
     {
         ResGenFastHits = 0;
-        ResearchMgrFastHits = 0;
         OffscreenUiSkips = 0;
         CreatureUpdateFastHits = 0;
     }
@@ -281,7 +275,7 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
         BoundState? s = state;
         if (s == null || !s.Asm.TryGetTarget(out _)) { return "DLC not loaded"; }
         return $"hashFast={s.FastHashComparerActive}, resGen={ResGenFastHits:N0}, " +
-               $"resMgr={ResearchMgrFastHits:N0}, offscreenSkip={OffscreenUiSkips:N0}, creatureUpd={CreatureUpdateFastHits:N0}";
+               $"offscreenSkip={OffscreenUiSkips:N0}, creatureUpd={CreatureUpdateFastHits:N0}";
     }
 
     private static Assembly? FindLoadedDlcAssembly()
@@ -393,38 +387,6 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
             }
         }
         catch (Exception ex) { BaroTurboPlugin.LogWarning($"HomeAndHarborOpt (ConvertedItem) bind failed: {ex.Message}"); }
-
-        try
-        {
-            s.ResearchManagerType = dlcAsm.GetType("HomeAndHarbor.ResearchManager");
-            if (s.ResearchManagerType != null)
-            {
-                MethodInfo? mTryGet = AccessTools.Method(
-                    s.ResearchManagerType,
-                    "TryGetResearchManagerForCampaign",
-                    new[] { typeof(CampaignMode), s.ResearchManagerType.MakeByRefType() });
-                if (ThirdPartyModFingerprintGuard.VerifyCSharpMethod("HomeAndHarbor::ResearchManager.TryGetResearchManagerForCampaign", mTryGet) &&
-                    mTryGet != null)
-                {
-                    ConstructorInfo? ctor = s.ResearchManagerType.GetConstructor(
-                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
-                        null,
-                        new[] { typeof(XElement) },
-                        null);
-                    if (ctor == null)
-                    {
-                        BaroTurboPlugin.LogWarning("HomeAndHarborOpt (ResearchManager): missing ResearchManager(XElement) constructor.");
-                    }
-                    else
-                    {
-                        s.CreateResearchManager = Expression.Lambda<Func<object>>(
-                            Expression.Convert(Expression.New(ctor, Expression.Constant(null, typeof(XElement))), typeof(object))).Compile();
-                        s.PatchedCount += PatchPrefix(s, mTryGet, nameof(Pre_TryGetResearchManagerForCampaign));
-                    }
-                }
-            }
-        }
-        catch (Exception ex) { BaroTurboPlugin.LogWarning($"HomeAndHarborOpt (ResearchManager) bind failed: {ex.Message}"); }
 
 #if CLIENT
         try { s.PatchedCount += BindClientUi(s, dlcAsm); }
@@ -681,34 +643,6 @@ internal sealed partial class HomeAndHarborOpt : ITurboModule
         t.IsGenericType &&
         t.GetGenericTypeDefinition() == typeof(System.Collections.Immutable.ImmutableArray<>) &&
         t.GetGenericArguments()[0].IsValueType;
-
-    private static bool Pre_TryGetResearchManagerForCampaign(CampaignMode? __0, ref object? __1, ref bool __result)
-    {
-        if (__0 == null)
-        {
-            __1 = null;
-            __result = false;
-            return false;
-        }
-        if (state is { ResearchManagerType: { } rmType, CreateResearchManager: { } create } s &&
-            s.Asm.TryGetTarget(out Assembly? dlcAsm))
-        {
-            ExtraFields extraFields = ExtraFieldExtensions.GetExtraFields(__0, dlcAsm);
-            if (extraFields.TryGet<object>("ResearchManager", out object? existing) && rmType.IsInstanceOfType(existing))
-            {
-                __1 = existing;
-                ResearchMgrFastHits++;
-                __result = true;
-                return false;
-            }
-            object created = create();
-            extraFields.Set<object>("ResearchManager", created);
-            __1 = created;
-            __result = true;
-            return false;
-        }
-        return true;
-    }
 
     private static bool Pre_CreatureResourceGenerator_Update(ItemComponent __instance, float deltaTime)
     {

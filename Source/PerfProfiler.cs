@@ -474,6 +474,18 @@ internal static class PerfProfiler
     private static void ArmCapture(string[] args)
 #endif
     {
+        if (!BaroTurboPlugin.IsActivated)
+        {
+            BaroTurboPlugin.ConsoleService?.NewMessage(BaroTurboPlugin.InitializingMessage, Color.Yellow);
+#if SERVER
+            if (targetClient != null)
+            {
+                BaroTurboPlugin.SendToClientConsole(targetClient, "[SV] " + BaroTurboPlugin.InitializingMessage, Color.Yellow);
+            }
+#endif
+            return;
+        }
+
         if (state != CaptureState.Idle)
         {
             const string busyMsg = $"{BaroTurboPlugin.DisplayName}: Already armed/capturing. Wait for current capture to finish.";
@@ -1308,16 +1320,10 @@ internal static class PerfProfiler
     private static void PatchAllForCapture()
     {
         Harmony? provided = BaroTurboPlugin.HarmonyProvider?.GetHarmony();
-        Harmony h;
-        if (provided != null && provided.Id.StartsWith("BaroTurbo.", StringComparison.Ordinal))
-        {
-            h = provided;
-        }
-        else
-        {
-            profilerHarmony ??= new Harmony("BaroTurbo.PerfProfiler");
-            h = profilerHarmony;
-        }
+        Harmony h = provided != null && provided.Id.StartsWith("BaroTurbo.", StringComparison.Ordinal)
+            ? provided
+            : (profilerHarmony ?? new Harmony("BaroTurbo.PerfProfiler"));
+        profilerHarmony = h;
         BaroTurboPlugin.SafeUnpatchAll(h);
         luaCsThinkPatched = false;
         dhdUpdatePatched = false;
@@ -1544,11 +1550,6 @@ internal static class PerfProfiler
             {
                 BaroTurboPlugin.SafeUnpatchAll(profilerHarmony);
                 profilerHarmony = null;
-            }
-            Harmony? h = BaroTurboPlugin.HarmonyProvider?.GetHarmony();
-            if (h != null && h.Id.StartsWith("BaroTurbo.", StringComparison.Ordinal))
-            {
-                BaroTurboPlugin.SafeUnpatchAll(h);
             }
         }
         catch (Exception ex)

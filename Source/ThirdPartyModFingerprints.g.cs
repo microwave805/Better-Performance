@@ -20,7 +20,6 @@ internal static class ThirdPartyModFingerprints
         ["HomeAndHarbor::OutpostResourcesUI.UpdateUI"] = new[] { 0x42EC2D5C12B36B92UL },
         ["HomeAndHarbor::ResearchManager.AddResearchPoints"] = new[] { 0x876323B03DF8C138UL },
         ["HomeAndHarbor::ResearchManager.ClientUpdateResearch"] = new[] { 0xE28A04F64B9E87C8UL },
-        ["HomeAndHarbor::ResearchManager.TryGetResearchManagerForCampaign"] = new[] { 0x092481E5FB6DBDE6UL },
         ["MovableWrecks::Plugin.ThinkHook"] = new[] { 0x3F206816365C8FE6UL, 0x893E45C5820435CBUL },
         ["Neurotrauma::Hooks.OnThinkUpdate"] = new[] { 0xD8E656DDADA5BBCDUL, 0xDF66B4175D9EC9E3UL },
         ["Neurotrauma::NTHumanUpdate.ThinkUpdate"] = new[] { 0x88F83F315918F58CUL, 0xAE4B139EBDC13077UL },
