@@ -41,7 +41,7 @@ internal sealed partial class ClientDx11StateOpt
     private static extern ref EffectPass SbSpritePass(SpriteBatch sb);
 
     [UnsafeAccessor(UnsafeAccessorKind.StaticField, Name = "NeedsHalfPixelOffset")]
-    private static extern ref bool SbNeedsHalfPixelOffset(SpriteBatch? _);
+    internal static extern ref bool SbNeedsHalfPixelOffset(SpriteBatch? _);
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "matrixParam")]
     private static extern ref EffectParameter SeMatrixParam(SpriteEffect se);
