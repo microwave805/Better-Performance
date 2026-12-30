@@ -74,6 +74,7 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
         new FarseerPhysicsOpt(),
         new NetworkingOpt(),
         new ServerAiAndWorldOpt(),
+        new RoundLoadingOpt(),
         new HomeAndHarborOpt(),
         new ClientDrawCoreOpt(),
 #if CLIENT
