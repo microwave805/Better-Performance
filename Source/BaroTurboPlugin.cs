@@ -85,6 +85,7 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
         new ClientCleanupTimingOpt(),
         new ClientEffectArrayOpt(),
         new ClientStaticWallsOpt(),
+        new ClientMemoryOpt(),
 #endif
     };
 
@@ -358,6 +359,7 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
         HookService.RegisterHook<PluginOnPreUpdateDelegate>(OnPreUpdate);
         HookService.RegisterHook<PluginOnPostUpdateDelegate>(PerfProfiler.OnPostUpdate);
 #if CLIENT
+        HookService.RegisterHook<PluginOnPostUpdateDelegate>(ClientMemoryOpt.OnPostUpdate);
         HookService.RegisterHook<PluginHandleEscapeKeyDelegate>(ClientPauseMenuSettingsUi.HandleEscapeKey);
 #endif
 
