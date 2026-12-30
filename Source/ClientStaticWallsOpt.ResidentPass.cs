@@ -133,7 +133,8 @@ internal sealed partial class ClientStaticWallsOpt
 
                 if (moved)
                 {
-                    placedEffect.Place(ResidentWall.Origin(run.Submarine), camera);
+                    Vector2 origin = ResidentWall.Origin(run.Submarine);
+                    placedEffect.Place(Matrix.CreateTranslation(origin.X, origin.Y, 0f) * camera);
                     placedEffect.CurrentTechnique.Passes[0].Apply();
                 }
 
@@ -190,7 +191,7 @@ internal sealed partial class ClientStaticWallsOpt
             return added;
         }
 
-        private static IndexBuffer Quads(GraphicsDevice device)
+        public static IndexBuffer Quads(GraphicsDevice device)
         {
             if (quads != null && !quads.IsDisposed && quads.GraphicsDevice == device)
             {
@@ -246,27 +247,6 @@ internal sealed partial class ClientStaticWallsOpt
             public bool Covers(Bounds other)
             {
                 return Bounds.Touches(other) && parts.Exists(part => part.Touches(other));
-            }
-        }
-
-        private sealed class PlacedEffect : SpriteEffect
-        {
-            private Matrix place;
-
-            public PlacedEffect(GraphicsDevice device) : base(device)
-            {
-            }
-
-            public void Place(Vector2 origin, Matrix camera)
-            {
-                place = Matrix.CreateTranslation(origin.X, origin.Y, 0f) * camera;
-            }
-
-            protected override void OnApply()
-            {
-                Viewport viewport = GraphicsDevice.Viewport;
-                Matrix.CreateOrthographicOffCenter(0f, viewport.Width, viewport.Height, 0f, 0f, -1f, out Matrix projection);
-                Parameters["MatrixTransform"].SetValue(place * projection);
             }
         }
     }

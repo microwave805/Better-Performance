@@ -5408,9 +5408,25 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
         bool batchOpen = true;
         bool batchHasSprites = true;
         float z = 0.0f;
+        ClientStaticWallsOpt.Scenery? scenery = ClientStaticWallsOpt.KeepScenery(spriteBatch.GraphicsDevice, objectList, cam, bgTexColor);
 
         for (int idx = 0; idx < objCount; idx++)
         {
+            if (scenery != null && scenery.IsNext(idx, out int kept))
+            {
+                if (batchOpen && batchHasSprites)
+                {
+                    spriteBatch.End();
+                    batchOpen = false;
+                    batchHasSprites = false;
+                }
+
+                scenery.DrawNext(cam, samplerState);
+                idx += kept - 1;
+                z += 0.0001f * kept;
+                continue;
+            }
+
             ILevelRenderableObject obj2 = objectList[idx];
             if (obj2 is LevelObject levelObject)
             {
@@ -5420,11 +5436,6 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
                     z += 0.0001f;
                     continue;
                 }
-
-                Vector3 pos = levelObject.Position;
-                Vector2 camDiff = new Vector2(pos.X, pos.Y) - camCenter;
-                camDiff.Y = -camDiff.Y;
-                float parallax = pos.Z * LevelObjectManager.ParallaxStrength;
 
                 Sprite? activeSprite = levelObject.Sprite;
                 DeformableSprite? deformSprite = levelObject.ActivePrefab?.DeformableSprite;
@@ -5437,16 +5448,7 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
                         batchHasSprites = false;
                     }
 
-                    Color spColor = levelObject.Prefab.SpriteColor;
-                    activeSprite.Draw(
-                        spriteBatch,
-                        new Vector2(pos.X, -pos.Y) - camDiff * parallax,
-                        Color.Lerp(spColor, spColor.Multiply(bgTexColor), pos.Z / levelObject.Prefab.FadeOutDepth),
-                        activeSprite.Origin,
-                        levelObject.CurrentRotation,
-                        levelObject.CurrentScale,
-                        SpriteEffects.None,
-                        z);
+                    ClientStaticWallsOpt.DrawPiece(spriteBatch, levelObject, camCenter, bgTexColor, z);
                     batchHasSprites = true;
                 }
 
@@ -5471,6 +5473,10 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
                         deformSprite.Reset();
                     }
 
+                    Vector3 pos = levelObject.Position;
+                    Vector2 camDiff = new Vector2(pos.X, pos.Y) - camCenter;
+                    camDiff.Y = -camDiff.Y;
+                    float parallax = pos.Z * LevelObjectManager.ParallaxStrength;
                     Color spColor = levelObject.Prefab.SpriteColor;
                     deformSprite.Draw(
                         cam,

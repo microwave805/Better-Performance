@@ -64,6 +64,7 @@ internal sealed partial class ClientStaticWallsOpt : ITurboModule
     internal static long SortedItemPasses;
     internal static long ReusedItemPasses;
     internal static long OutgrownItemPasses;
+    internal static long SceneryBakes;
 
     public string Name => "ClientStaticWallsOpt";
     public int PatchedCount => patchedCount;
@@ -126,11 +127,12 @@ internal sealed partial class ClientStaticWallsOpt : ITurboModule
         SortedItemPasses = 0;
         ReusedItemPasses = 0;
         OutgrownItemPasses = 0;
+        SceneryBakes = 0;
     }
 
     public string GetSummary()
     {
-        return $"walls={walls?.Count ?? 0:N0}, builds={WallBuilds:N0}, itemOrder={SortedItemPasses:N0}(reused={ReusedItemPasses:N0}, outgrown={OutgrownItemPasses:N0}){(failed ? ", stopped" : "")}";
+        return $"walls={walls?.Count ?? 0:N0}, builds={WallBuilds:N0}, itemOrder={SortedItemPasses:N0}(reused={ReusedItemPasses:N0}, outgrown={OutgrownItemPasses:N0}), scenery={SceneryBakes:N0}{(failed ? ", stopped" : "")}";
     }
 
     internal static bool IsArranged(BlendState? state)
@@ -149,6 +151,7 @@ internal sealed partial class ClientStaticWallsOpt : ITurboModule
         walls?.Dispose();
         walls = null;
         items = null;
+        ForgetScenery();
         level = null;
         itemPass.Clear();
         filtered = default;
