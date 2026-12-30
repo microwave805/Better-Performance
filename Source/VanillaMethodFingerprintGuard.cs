@@ -25,6 +25,22 @@ internal static class VanillaMethodFingerprintGuard
         "Farseer.NetStandard",
     };
 
+    internal static readonly IReadOnlyDictionary<string, ulong> ExpectedHashes = CollectExpectedHashes();
+
+    // [Karto] The Linux game is compiled on its own, so the same method often ends up with another fingerprint there.
+    private static Dictionary<string, ulong> CollectExpectedHashes()
+    {
+        var hashes = new Dictionary<string, ulong>(VanillaMethodFingerprints.ExpectedHashes, StringComparer.Ordinal);
+#if !LINUX
+        if (!OperatingSystem.IsLinux()) { return hashes; }
+#endif
+        foreach ((string method, ulong hash) in LinuxMethodFingerprints.Hashes)
+        {
+            hashes[method] = hash;
+        }
+        return hashes;
+    }
+
     internal static Version GetRunningGameVersion()
     {
         return typeof(GameMain).Assembly.GetName().Version ?? TargetGameVersion;

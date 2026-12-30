@@ -622,8 +622,8 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
             {
                 bool checkIl = !forceIgnoreVersionFingerprints &&
                     !VanillaMethodFingerprintGuard.IsExactTargetGameVersion() &&
-                    VanillaMethodFingerprints.ExpectedHashes.Count > 0;
-                ApplyVanillaAndModules(vanillaHarmony, checkIl, VanillaMethodFingerprints.ExpectedHashes);
+                    VanillaMethodFingerprintGuard.ExpectedHashes.Count > 0;
+                ApplyVanillaAndModules(vanillaHarmony, checkIl, VanillaMethodFingerprintGuard.ExpectedHashes);
             }
             else
             {
