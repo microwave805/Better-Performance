@@ -244,7 +244,7 @@ internal sealed partial class ClientDx11StateOpt
         {
             return;
         }
-        TrySetDx11MaximumFrameLatency(graphics, TargetFrameLatency, recordOriginal: true);
+        TrySetDx11MaximumFrameLatency(graphics, FrameLatency, recordOriginal: true);
     }
 
     private static void RestoreDx11FrameLatency()
@@ -318,6 +318,8 @@ internal sealed partial class ClientDx11StateOpt
             harmony.Patch(mCreateSizeDep, postfix: new HarmonyMethod(typeof(ClientDx11StateOpt), nameof(Post_GraphicsDevice_CreateSizeDependentResources)));
             count++;
         }
+
+        ApplyFlipModelPatches(ref count);
 
         bool dx11StateHooked = false;
         Type? cbcType = mgAsm.GetType("Microsoft.Xna.Framework.Graphics.ConstantBufferCollection");
@@ -396,12 +398,13 @@ internal sealed partial class ClientDx11StateOpt
 
     private static void Post_GraphicsDevice_CreateSizeDependentResources(GraphicsDevice __instance)
     {
+        if (flipActive) { FlippedSwapChainCount++; }
         if (!patched || __instance == null || __instance.IsDisposed) { return; }
         InvalidateDx11BackendState();
         InvalidateSpriteMatrixCaches();
         rtAndLatencyDirty = true;
         latencyAppliedD3dDevice = null;
-        TrySetDx11MaximumFrameLatency(__instance, TargetFrameLatency, recordOriginal: true);
+        TrySetDx11MaximumFrameLatency(__instance, FrameLatency, recordOriginal: true);
     }
 
     private static void Post_GraphicsDevice_InvalidateDx11Cache()
