@@ -173,6 +173,7 @@ internal static class VanillaMethodFingerprints
         ["FarseerPhysics.Dynamics.Contacts.Contact.Update(FarseerPhysics.Dynamics.ContactManager)"] = 0xDA21FD1C2DA7EBD4UL,
         ["FarseerPhysics.Dynamics.World.ClearForces()"] = 0xE20596245F2FAEF2UL,
         ["FarseerPhysics.Dynamics.World.Step(System.Single,FarseerPhysics.Dynamics.SolverIterations&)"] = 0xF695BD122B9ED27AUL,
+        ["Microsoft.Xna.Framework.Graphics.ConstantBuffer.SetParameter(System.Int32,Microsoft.Xna.Framework.Graphics.EffectParameter)"] = 0xDB6377FF939525E0UL,
         ["Microsoft.Xna.Framework.Graphics.SpriteBatch.End()"] = 0xC09A39B1B6D51658UL,
         ["Microsoft.Xna.Framework.Graphics.SpriteBatch.Setup()"] = 0x0E71029C416D2EFBUL,
         ["Microsoft.Xna.Framework.Graphics.SpriteBatcher.DrawBatch(Microsoft.Xna.Framework.Graphics.SpriteSortMode,Microsoft.Xna.Framework.Graphics.EffectPass)"] = 0x1887B61DA7BEECD9UL,
