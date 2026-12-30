@@ -82,6 +82,7 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
         new ClientFrameLimitOpt(),
         new ClientSpriteBatcherOpt(),
         new ClientDx11StateOpt(),
+        new ClientCleanupTimingOpt(),
         new ClientEffectArrayOpt(),
 #endif
     };
