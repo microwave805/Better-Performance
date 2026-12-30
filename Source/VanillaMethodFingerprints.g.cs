@@ -48,6 +48,7 @@ internal static class VanillaMethodFingerprints
         ["Barotrauma.GUIProgressBar.Draw(Microsoft.Xna.Framework.Graphics.SpriteBatch)"] = 0x53131E746EDD0FFEUL,
         ["Barotrauma.GUIProgressBar.GetSliderRect(System.Single)"] = 0xED5B2790A860E733UL,
         ["Barotrauma.GameScreen.Draw(System.Double,Microsoft.Xna.Framework.Graphics.GraphicsDevice,Microsoft.Xna.Framework.Graphics.SpriteBatch)"] = 0x548C4D34EA90CB46UL,
+        ["Barotrauma.GameScreen.DrawMap(Microsoft.Xna.Framework.Graphics.GraphicsDevice,Microsoft.Xna.Framework.Graphics.SpriteBatch,System.Double)"] = 0x260860BEDAC876EBUL,
         ["Barotrauma.HumanoidAnimController.UpdateAnim(System.Single)"] = 0x7B2C2B69AA2C187AUL,
         ["Barotrauma.Inventory.DrawSlot(Microsoft.Xna.Framework.Graphics.SpriteBatch,Barotrauma.Inventory,Barotrauma.VisualSlot,Barotrauma.Item,System.Int32,System.Boolean,Barotrauma.InvSlotType)"] = 0x833937DC7290FB5CUL,
         ["Barotrauma.Item.ApplyStatusEffect(Barotrauma.StatusEffect,Barotrauma.ActionType,System.Single,Barotrauma.Character,Barotrauma.Limb,Barotrauma.Entity,System.Boolean,System.Boolean,System.Nullable`1[Microsoft.Xna.Framework.Vector2])"] = 0x0BFB057179074C82UL,
