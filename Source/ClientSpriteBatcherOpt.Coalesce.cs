@@ -776,6 +776,7 @@ internal sealed partial class ClientSpriteBatcherOpt
         }
 
         BlendState? bs = device.BlendState;
+        if (ClientStaticWallsOpt.IsArranged(bs)) { return false; }
         if (!ReferenceEquals(bs, BlendState.NonPremultiplied) &&
             !ReferenceEquals(bs, BlendState.Additive) &&
             !ReferenceEquals(bs, BlendState.Opaque))

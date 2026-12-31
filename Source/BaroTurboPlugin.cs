@@ -74,6 +74,7 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
         new FarseerPhysicsOpt(),
         new NetworkingOpt(),
         new ServerAiAndWorldOpt(),
+        new RoundLoadingOpt(),
         new HomeAndHarborOpt(),
         new ClientDrawCoreOpt(),
 #if CLIENT
@@ -81,6 +82,10 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
         new ClientFrameLimitOpt(),
         new ClientSpriteBatcherOpt(),
         new ClientDx11StateOpt(),
+        new ClientCleanupTimingOpt(),
+        new ClientEffectArrayOpt(),
+        new ClientStaticWallsOpt(),
+        new ClientMemoryOpt(),
 #endif
     };
 
@@ -354,6 +359,7 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
         HookService.RegisterHook<PluginOnPreUpdateDelegate>(OnPreUpdate);
         HookService.RegisterHook<PluginOnPostUpdateDelegate>(PerfProfiler.OnPostUpdate);
 #if CLIENT
+        HookService.RegisterHook<PluginOnPostUpdateDelegate>(ClientMemoryOpt.OnPostUpdate);
         HookService.RegisterHook<PluginHandleEscapeKeyDelegate>(ClientPauseMenuSettingsUi.HandleEscapeKey);
 #endif
 
@@ -616,8 +622,8 @@ public sealed class BaroTurboPlugin : IBarotraumaPlugin
             {
                 bool checkIl = !forceIgnoreVersionFingerprints &&
                     !VanillaMethodFingerprintGuard.IsExactTargetGameVersion() &&
-                    VanillaMethodFingerprints.ExpectedHashes.Count > 0;
-                ApplyVanillaAndModules(vanillaHarmony, checkIl, VanillaMethodFingerprints.ExpectedHashes);
+                    VanillaMethodFingerprintGuard.ExpectedHashes.Count > 0;
+                ApplyVanillaAndModules(vanillaHarmony, checkIl, VanillaMethodFingerprintGuard.ExpectedHashes);
             }
             else
             {

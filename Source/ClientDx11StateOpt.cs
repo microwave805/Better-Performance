@@ -31,6 +31,7 @@ internal sealed partial class ClientDx11StateOpt : ITurboModule
     private static bool patched;
     private static int patchedCount;
 
+    internal static long FlippedSwapChainCount;
     internal static long AppliedFrameLatencyCount;
     internal static long FlippedRenderTargetCount;
     internal static long SuppressedBackbufferClearFrames;
@@ -206,6 +207,7 @@ internal sealed partial class ClientDx11StateOpt : ITurboModule
 
     public void ResetCounters()
     {
+        FlippedSwapChainCount = 0;
         AppliedFrameLatencyCount = 0;
         FlippedRenderTargetCount = 0;
         SuppressedBackbufferClearFrames = 0;
@@ -215,7 +217,7 @@ internal sealed partial class ClientDx11StateOpt : ITurboModule
 
     public string GetSummary()
     {
-        return $"lat={AppliedFrameLatencyCount:N0}, rtFlip={FlippedRenderTargetCount:N0}, bbNoClr={SuppressedBackbufferClearFrames:N0}, skipCb={SkippedConstantBufferBinds:N0}, skipMat={SkippedSpriteMatrixSets:N0}";
+        return $"flip={FlippedSwapChainCount:N0}, lat={AppliedFrameLatencyCount:N0}, rtFlip={FlippedRenderTargetCount:N0}, bbNoClr={SuppressedBackbufferClearFrames:N0}, skipCb={SkippedConstantBufferBinds:N0}, skipMat={SkippedSpriteMatrixSets:N0}";
     }
 
     private static void Post_GameScreen_CreateRenderTargets(GameScreen __instance)

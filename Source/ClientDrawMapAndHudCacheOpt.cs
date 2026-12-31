@@ -220,7 +220,8 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
     private static Func<List<VertexPositionColor>, VertexPositionColor[]>? getShadowListItems;
     private static Func<List<VertexPositionTexture>, VertexPositionTexture[]>? getPenumbraListItems;
 
-    private static Func<int>? guiGetMessagesCount;
+    private static System.Collections.IList? guiMessages;
+    private static AccessTools.FieldRef<object, bool>? isWorldMessage;
     private static Func<byte>? guiGetSavingIndicatorAlpha;
     private static Action? guiClearUsedIndicatorAngles;
     private static Action<SpriteBatch>? guiDrawCursor;
@@ -458,7 +459,7 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
         public bool ScreenChanged;
         public bool HasModalMessageBox;
         public bool ShowPerfOrDebug;
-        public bool HasActiveGuiMessages;
+        public bool HasWorldMessages;
         public bool IsSavingIndicatorVisible;
         public bool HasSpecialBlendItemHud;
         public bool HealthWindowOpen;
@@ -518,7 +519,7 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
         ScreenChanged,
         ModalBox,
         PerfOrDebug,
-        GuiMessages,
+        WorldMessages,
         SavingIndicator,
         SpecialBlendItem,
         HealthWindow,
@@ -1099,19 +1100,8 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
         // GUI static-class private accessors (C# forbids static classes as [UnsafeAccessor] params)
         Type guiType = typeof(GUI);
         FieldInfo? fGuiMessages = guiType.GetField("messages", AF);
-        if (fGuiMessages != null)
-        {
-            MethodInfo? mCount = fGuiMessages.FieldType.GetProperty("Count")?.GetGetMethod();
-            if (mCount != null)
-            {
-                var dm = new DynamicMethod("BaroTurbo_GuiMessagesCount", typeof(int), Type.EmptyTypes, guiType, skipVisibility: true);
-                ILGenerator il = dm.GetILGenerator();
-                il.Emit(OpCodes.Ldsfld, fGuiMessages);
-                il.Emit(OpCodes.Callvirt, mCount);
-                il.Emit(OpCodes.Ret);
-                guiGetMessagesCount = (Func<int>)dm.CreateDelegate(typeof(Func<int>));
-            }
-        }
+        guiMessages = fGuiMessages?.GetValue(null) as System.Collections.IList;
+        isWorldMessage = fGuiMessages == null ? null : AccessTools.FieldRefAccess<bool>(fGuiMessages.FieldType.GetGenericArguments()[0], "WorldSpace");
 
         FieldInfo? fSavingColor = guiType.GetField("savingIndicatorColor", AF);
         MethodInfo? mColorGetA = typeof(Color).GetProperty(nameof(Color.A))?.GetGetMethod();
@@ -1607,7 +1597,7 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
 
             {
                 MethodInfo? mGuiDraw = typeof(GUI).GetMethod(nameof(GUI.Draw), AF, null, new[] { typeof(Camera), typeof(SpriteBatch) }, null);
-                if (mGuiDraw != null && guiDrawCursor != null && guiGetMessagesCount != null && guiGetSavingIndicatorAlpha != null && guiClearUsedIndicatorAngles != null && playerInputGetMouseState != null && playerInputGetOldMouseState != null)
+                if (mGuiDraw != null && guiDrawCursor != null && guiMessages != null && isWorldMessage != null && guiGetSavingIndicatorAlpha != null && guiClearUsedIndicatorAngles != null && playerInputGetMouseState != null && playerInputGetOldMouseState != null)
                 {
                     trackedGuiDraw = mGuiDraw;
                     callOriginalGuiDraw = TryCreateOriginalGuiDrawDelegate(mGuiDraw);
@@ -1741,7 +1731,8 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
         getHullListSubmarine = null;
         appendMatchingConvexHulls = null;
         lightHasOtherSubHulls = null;
-        guiGetMessagesCount = null;
+        guiMessages = null;
+        isWorldMessage = null;
         guiGetSavingIndicatorAlpha = null;
         guiClearUsedIndicatorAngles = null;
         guiDrawCursor = null;
@@ -4473,7 +4464,7 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
         else if (input.ScreenChanged) { bypassReason = HudBypassReason.ScreenChanged; }
         else if (input.HasModalMessageBox) { bypassReason = HudBypassReason.ModalBox; }
         else if (input.ShowPerfOrDebug) { bypassReason = HudBypassReason.PerfOrDebug; }
-        else if (input.HasActiveGuiMessages) { bypassReason = HudBypassReason.GuiMessages; }
+        else if (input.HasWorldMessages) { bypassReason = HudBypassReason.WorldMessages; }
         else if (input.IsSavingIndicatorVisible) { bypassReason = HudBypassReason.SavingIndicator; }
         else if (input.HasSpecialBlendItemHud) { bypassReason = HudBypassReason.SpecialBlendItem; }
         else if (input.HealthWindowOpen) { bypassReason = HudBypassReason.HealthWindow; }
@@ -4565,6 +4556,26 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
             if (ItemHasSpecialBlendHud(r)) { return true; }
             Item? l = inv.GetItemInLimbSlot(InvSlotType.LeftHand);
             if (l != r && ItemHasSpecialBlendHud(l)) { return true; }
+        }
+        return false;
+    }
+
+    private static bool HasModalMessageBox()
+    {
+        List<GUIComponent> boxes = GUIMessageBox.MessageBoxes;
+        for (int i = 0; i < boxes.Count; i++)
+        {
+            if (boxes[i] is not GUIMessageBox { MessageBoxType: GUIMessageBox.Type.InGame or GUIMessageBox.Type.Hint or GUIMessageBox.Type.Tutorial }) { return true; }
+        }
+        return false;
+    }
+
+    // [Karto] These hang on a spot in the world, so they move with the camera between two ticks.
+    private static bool HasWorldMessages()
+    {
+        for (int i = 0; i < guiMessages!.Count; i++)
+        {
+            if (guiMessages[i] is { } message && isWorldMessage!(message)) { return true; }
         }
         return false;
     }
@@ -5426,9 +5437,25 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
         bool batchOpen = true;
         bool batchHasSprites = true;
         float z = 0.0f;
+        ClientStaticWallsOpt.Scenery? scenery = ClientStaticWallsOpt.KeepScenery(spriteBatch.GraphicsDevice, objectList, cam, bgTexColor);
 
         for (int idx = 0; idx < objCount; idx++)
         {
+            if (scenery != null && scenery.IsNext(idx, out int kept))
+            {
+                if (batchOpen && batchHasSprites)
+                {
+                    spriteBatch.End();
+                    batchOpen = false;
+                    batchHasSprites = false;
+                }
+
+                scenery.DrawNext(cam, samplerState);
+                idx += kept - 1;
+                z += 0.0001f * kept;
+                continue;
+            }
+
             ILevelRenderableObject obj2 = objectList[idx];
             if (obj2 is LevelObject levelObject)
             {
@@ -5438,11 +5465,6 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
                     z += 0.0001f;
                     continue;
                 }
-
-                Vector3 pos = levelObject.Position;
-                Vector2 camDiff = new Vector2(pos.X, pos.Y) - camCenter;
-                camDiff.Y = -camDiff.Y;
-                float parallax = pos.Z * LevelObjectManager.ParallaxStrength;
 
                 Sprite? activeSprite = levelObject.Sprite;
                 DeformableSprite? deformSprite = levelObject.ActivePrefab?.DeformableSprite;
@@ -5455,16 +5477,7 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
                         batchHasSprites = false;
                     }
 
-                    Color spColor = levelObject.Prefab.SpriteColor;
-                    activeSprite.Draw(
-                        spriteBatch,
-                        new Vector2(pos.X, -pos.Y) - camDiff * parallax,
-                        Color.Lerp(spColor, spColor.Multiply(bgTexColor), pos.Z / levelObject.Prefab.FadeOutDepth),
-                        activeSprite.Origin,
-                        levelObject.CurrentRotation,
-                        levelObject.CurrentScale,
-                        SpriteEffects.None,
-                        z);
+                    ClientStaticWallsOpt.DrawPiece(spriteBatch, levelObject, camCenter, bgTexColor, z);
                     batchHasSprites = true;
                 }
 
@@ -5489,6 +5502,10 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
                         deformSprite.Reset();
                     }
 
+                    Vector3 pos = levelObject.Position;
+                    Vector2 camDiff = new Vector2(pos.X, pos.Y) - camCenter;
+                    camDiff.Y = -camDiff.Y;
+                    float parallax = pos.Z * LevelObjectManager.ParallaxStrength;
                     Color spColor = levelObject.Prefab.SpriteColor;
                     deformSprite.Draw(
                         cam,
@@ -6223,9 +6240,9 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
             DisableHud = GUI.DisableHUD,
             InputBlockingMenuOpen = GUI.InputBlockingMenuOpen,
             ScreenChanged = GUI.ScreenChanged,
-            HasModalMessageBox = GUIMessageBox.VisibleBox != null,
+            HasModalMessageBox = HasModalMessageBox(),
             ShowPerfOrDebug = GameMain.ShowPerf || GameMain.DebugDraw || GameMain.GCHelperOverlay || HUDLayoutSettings.DebugDraw,
-            HasActiveGuiMessages = guiGetMessagesCount != null && guiGetMessagesCount() > 0,
+            HasWorldMessages = HasWorldMessages(),
             IsSavingIndicatorVisible = guiGetSavingIndicatorAlpha != null && guiGetSavingIndicatorAlpha() > 0,
             HasSpecialBlendItemHud = HasActiveSpecialBlendItemHud(Character.Controlled),
             HealthWindowOpen = CharacterHealth.OpenHealthWindow != null,
