@@ -655,6 +655,7 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
     private static bool canFastWaterParticles;
     private static bool canFastGuiDraw;
     private static bool canFastParticleDraw;
+    private static bool canFastDrawMap;
     private static bool canSkipWaterCopyParticleDraw;
     private static bool canFastRenderWalls;
     private static bool canFastRenderLightMap;
@@ -860,11 +861,13 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
             callOriginalGuiDraw != null ? (PatchAllow.LuaCs | PatchAllow.SoundproofWalls) : PatchAllow.LuaCs,
             out guiDrawExternalBlocker);
         canFastParticleDraw = PatchSafety.HasOnlyKnownPatches(trackedParticleDraw, PatchAllow.LuaCs);
-        canSkipWaterCopyParticleDraw = PatchSafety.HasOnlyKnownPatches(trackedParticleDraw, PatchAllow.None);
+        canFastDrawMap = PatchSafety.HasOnlyKnownPatches(trackedDrawMapMethod, PatchAllow.LuaCs | PatchAllow.BaroTurboTranspilers);
+        canSkipWaterCopyParticleDraw = canFastDrawMap
+            && PatchSafety.HasOnlyKnownPatches(trackedParticleDraw, PatchAllow.None);
         canFastRenderWalls = PatchSafety.HasOnlyKnownPatches(trackedRenderWalls, PatchAllow.LuaCs);
         canFastRenderLightMap = PatchSafety.HasOnlyKnownPatches(trackedRenderLightMap, PatchAllow.LuaCs | PatchAllow.BaroTurboTranspilers);
-        canSkipDeadNullRt = PatchSafety.HasOnlyKnownPatches(trackedLosMethod, PatchAllow.LuaCs | PatchAllow.BaroTurboTranspilers)
-            && PatchSafety.HasOnlyKnownPatches(trackedDrawMapMethod, PatchAllow.LuaCs | PatchAllow.BaroTurboTranspilers);
+        canSkipDeadNullRt = canFastDrawMap
+            && PatchSafety.HasOnlyKnownPatches(trackedLosMethod, PatchAllow.LuaCs | PatchAllow.BaroTurboTranspilers);
         canFastLomDrawObjects = PatchSafety.HasOnlyKnownPatches(trackedLomDrawObjects, PatchAllow.LuaCs);
         canFastDeformDraw = PatchSafety.HasOnlyKnownPatches(trackedDeformDraw, PatchAllow.LuaCs);
         canFastDeformReset = PatchSafety.HasOnlyKnownPatches(trackedDeformReset, PatchAllow.LuaCs);
@@ -1327,8 +1330,11 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
                     gameScreenDrawMapTranspilerApplied = false;
                     DrawMapNullRtTranspilerApplied = false;
                     WaterCopySplitSkipApplied = false;
-                    harmony.Patch(mGsDrawMap, transpiler: new HarmonyMethod(typeof(ClientDrawMapAndHudCacheOpt), nameof(Transpile_GameScreen_DrawMap)));
-                    if (gameScreenDrawMapTranspilerApplied || DrawMapNullRtTranspilerApplied) { count++; }
+                    if (PatchSafety.HasOnlyKnownPatches(mGsDrawMap, PatchAllow.LuaCs | PatchAllow.BaroTurboTranspilers))
+                    {
+                        harmony.Patch(mGsDrawMap, transpiler: new HarmonyMethod(typeof(ClientDrawMapAndHudCacheOpt), nameof(Transpile_GameScreen_DrawMap)));
+                        if (gameScreenDrawMapTranspilerApplied || DrawMapNullRtTranspilerApplied) { count++; }
+                    }
                 }
             }
 
@@ -1788,6 +1794,7 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
         canFastWaterParticles = false;
         canFastGuiDraw = false;
         canFastParticleDraw = false;
+        canFastDrawMap = false;
         canSkipWaterCopyParticleDraw = false;
         canFastRenderWalls = false;
         canFastRenderLightMap = false;
@@ -2081,7 +2088,7 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
     internal static void DrawBackNormalStructures(SpriteBatch spriteBatch, bool editing, Predicate<MapEntity>? predicate)
     {
         List<MapEntity>? visible = SubVisibleEntities(null);
-        if (editing || !canFastSubmarineDraw || visible == null)
+        if (editing || !canFastDrawMap || !canFastSubmarineDraw || visible == null)
         {
             Submarine.DrawBack(spriteBatch, editing, predicate);
             return;
@@ -2103,7 +2110,7 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
     internal static void DrawBackBehindSubsStructures(SpriteBatch spriteBatch, bool editing, Predicate<MapEntity>? predicate)
     {
         List<MapEntity>? visible = SubVisibleEntities(null);
-        if (editing || !canFastSubmarineDraw || visible == null)
+        if (editing || !canFastDrawMap || !canFastSubmarineDraw || visible == null)
         {
             Submarine.DrawBack(spriteBatch, editing, predicate);
             return;
@@ -2125,7 +2132,7 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
     internal static void DrawBackNonDeepEntities(SpriteBatch spriteBatch, bool editing, Predicate<MapEntity>? predicate)
     {
         List<MapEntity>? visible = SubVisibleEntities(null);
-        if (editing || !canFastSubmarineDraw || visible == null)
+        if (editing || !canFastDrawMap || !canFastSubmarineDraw || visible == null)
         {
             Submarine.DrawBack(spriteBatch, editing, predicate);
             return;
@@ -2689,7 +2696,7 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool ShouldSkipGrainEffect(float grainStrength)
     {
-        if (grainStrength <= GrainSkipThreshold)
+        if (canFastDrawMap && grainStrength <= GrainSkipThreshold)
         {
             SkippedGrainPasses++;
             return true;
@@ -2699,6 +2706,17 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
 
     private static IEnumerable<CodeInstruction> Transpile_GameScreen_DrawMap(IEnumerable<CodeInstruction> instructions, ILGenerator il)
     {
+        gameScreenDrawMapTranspilerApplied = false;
+        DrawMapNullRtTranspilerApplied = false;
+        WaterCopySplitSkipApplied = false;
+        if (!PatchSafety.HasOnlyKnownPatches(trackedDrawMapMethod, PatchAllow.LuaCs | PatchAllow.BaroTurboTranspilers))
+        {
+            canFastDrawMap = false;
+            canSkipWaterCopyParticleDraw = false;
+            canSkipDeadNullRt = false;
+            return instructions;
+        }
+
         var list = new List<CodeInstruction>(instructions);
         MethodInfo? mSubDrawBack = typeof(Submarine).GetMethod(nameof(Submarine.DrawBack), AF, null, new[] { typeof(SpriteBatch), typeof(bool), typeof(Predicate<MapEntity>) }, null);
         MethodInfo? mFastBackNormal = typeof(ClientDrawMapAndHudCacheOpt).GetMethod(nameof(DrawBackNormalStructures), AF);
@@ -3372,7 +3390,7 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
         ref bool __result)
     {
         if (!patched || !noHaloFastActive || __3 == null) { return true; }
-        RenderLightMapFast(__3, __0, __1, __2, __4, drawHalo: false, skipNullRtAllowed: !noHaloHasPostfixes);
+        RenderLightMapFast(__3, __0, __1, __2, __4, drawHalo: false, skipNullRtAllowed: !noHaloHasPostfixes && canFastDrawMap);
         NoHaloFastLightFrames++;
         __result = false;
         return false;
@@ -3814,7 +3832,7 @@ internal sealed partial class ClientDrawMapAndHudCacheOpt : ITurboModule
         {
             return true;
         }
-        RenderLightMapFast(__instance, graphics, spriteBatch, cam, backgroundObstructor, drawHalo: true, skipNullRtAllowed: !renderLightMapHasPostfixes);
+        RenderLightMapFast(__instance, graphics, spriteBatch, cam, backgroundObstructor, drawHalo: true, skipNullRtAllowed: !renderLightMapHasPostfixes && canFastDrawMap);
         return false;
     }
 
