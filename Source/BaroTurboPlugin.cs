@@ -52,7 +52,7 @@ internal readonly struct RuntimeStatusSnapshot
 public sealed class BaroTurboPlugin : IBarotraumaPlugin
 {
     internal const string DisplayName = "Better Performance";
-    internal const string Version = "1.1.2";
+    internal const string Version = "1.1.3";
     internal const string InitializingMessage = $"{DisplayName}: Plugin is still initializing; try again after loading finishes.";
 
     internal static IDebugConsole? ConsoleService;

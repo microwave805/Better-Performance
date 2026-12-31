@@ -30,16 +30,10 @@ internal sealed partial class ClientDx11StateOpt
     private static Func<object, bool>? cbGetDirty;
     private static Func<object, object?>? cbGetSharpDxBuffer;
     private static Action<object, GraphicsDevice, int, int>? cbPlatformApply;
-    private static Action<GraphicsDevice, int>? gdSetRawPrimitiveTopology;
 
     private static readonly object?[] dx11BoundCb = new object?[32];
-    private static int dx11BoundTopology = -1;
 
     internal static bool ApplyStateCbTranspilerApplied { get; private set; }
-
-    private static bool drawIndexedTopoTranspilerApplied;
-    private static bool drawPrimitivesTopoTranspilerApplied;
-    private static bool drawInstancedTopoTranspilerApplied;
 
     private static Func<object, T> EmitCastFieldGetter<T>(Type ownerType, FieldInfo field, string name)
     {
@@ -100,29 +94,6 @@ internal sealed partial class ClientDx11StateOpt
                     il.Emit(OpCodes.Ret);
                     cbPlatformApply = (Action<object, GraphicsDevice, int, int>)dm.CreateDelegate(typeof(Action<object, GraphicsDevice, int, int>));
                 }
-            }
-        }
-
-        FieldInfo? fD3dContext = typeof(GraphicsDevice).GetField("_d3dContext", AF);
-        MethodInfo? mToTopo = typeof(GraphicsDevice).GetMethod("ToPrimitiveTopology", AF, null, new[] { typeof(PrimitiveType) }, null);
-        if (fD3dContext != null && mToTopo != null)
-        {
-            PropertyInfo? pIa = fD3dContext.FieldType.GetProperty("InputAssembler", AF);
-            MethodInfo? mGetIa = pIa?.GetGetMethod(true);
-            MethodInfo? mSetTopoRaw = pIa?.PropertyType.GetMethod("SetPrimitiveTopology", AF, null, new[] { mToTopo.ReturnType }, null)
-                ?? pIa?.PropertyType.GetProperty("PrimitiveTopology", AF)?.GetSetMethod(true);
-            if (mGetIa != null && mSetTopoRaw != null)
-            {
-                var dm = new DynamicMethod("BaroTurbo_GdSetRawTopology", typeof(void), new[] { typeof(GraphicsDevice), typeof(int) }, typeof(GraphicsDevice), skipVisibility: true);
-                ILGenerator il = dm.GetILGenerator();
-                il.Emit(OpCodes.Ldarg_0);
-                il.Emit(OpCodes.Ldfld, fD3dContext);
-                il.Emit(OpCodes.Callvirt, mGetIa);
-                il.Emit(OpCodes.Ldarg_1);
-                il.Emit(OpCodes.Call, mToTopo);
-                il.Emit(OpCodes.Callvirt, mSetTopoRaw);
-                il.Emit(OpCodes.Ret);
-                gdSetRawPrimitiveTopology = (Action<GraphicsDevice, int>)dm.CreateDelegate(typeof(Action<GraphicsDevice, int>));
             }
         }
     }
@@ -259,7 +230,6 @@ internal sealed partial class ClientDx11StateOpt
     private static void InvalidateDx11BackendState()
     {
         Array.Clear(dx11BoundCb, 0, dx11BoundCb.Length);
-        dx11BoundTopology = -1;
     }
 
     private static void CleanupDx11BackendState()
@@ -279,33 +249,8 @@ internal sealed partial class ClientDx11StateOpt
         cbGetDirty = null;
         cbGetSharpDxBuffer = null;
         cbPlatformApply = null;
-        gdSetRawPrimitiveTopology = null;
 
         ApplyStateCbTranspilerApplied = false;
-
-        drawIndexedTopoTranspilerApplied = false;
-        drawPrimitivesTopoTranspilerApplied = false;
-        drawInstancedTopoTranspilerApplied = false;
-    }
-
-    private static void TryPatchTopologyDraw(
-        Harmony harmony,
-        string methodName,
-        Type[] paramTypes,
-        string transpilerName,
-        ref bool applied,
-        ref int count,
-        ref bool dx11StateHooked)
-    {
-        MethodInfo? method = typeof(GraphicsDevice).GetMethod(methodName, AF, null, paramTypes, null);
-        if (method == null) { return; }
-        applied = false;
-        harmony.Patch(method, transpiler: new HarmonyMethod(typeof(ClientDx11StateOpt), transpilerName));
-        if (applied)
-        {
-            count++;
-            dx11StateHooked = true;
-        }
     }
 
     private static void ApplyDx11BackendPatches(Harmony harmony, Assembly mgAsm, ref int count)
@@ -335,44 +280,6 @@ internal sealed partial class ClientDx11StateOpt
                     count++;
                     dx11StateHooked = true;
                 }
-            }
-        }
-
-        if (gdSetRawPrimitiveTopology != null)
-        {
-            TryPatchTopologyDraw(
-                harmony,
-                "PlatformDrawIndexedPrimitives",
-                new[] { typeof(PrimitiveType), typeof(int), typeof(int), typeof(int) },
-                nameof(Transpile_GraphicsDevice_PlatformDrawIndexedPrimitives),
-                ref drawIndexedTopoTranspilerApplied,
-                ref count,
-                ref dx11StateHooked);
-
-            TryPatchTopologyDraw(
-                harmony,
-                "PlatformDrawPrimitives",
-                new[] { typeof(PrimitiveType), typeof(int), typeof(int) },
-                nameof(Transpile_GraphicsDevice_PlatformDrawPrimitives),
-                ref drawPrimitivesTopoTranspilerApplied,
-                ref count,
-                ref dx11StateHooked);
-
-            TryPatchTopologyDraw(
-                harmony,
-                "PlatformDrawInstancedPrimitives",
-                new[] { typeof(PrimitiveType), typeof(int), typeof(int), typeof(int), typeof(int) },
-                nameof(Transpile_GraphicsDevice_PlatformDrawInstancedPrimitives),
-                ref drawInstancedTopoTranspilerApplied,
-                ref count,
-                ref dx11StateHooked);
-
-            FieldInfo? fD3dCtx = typeof(GraphicsDevice).GetField("_d3dContext", AF);
-            MethodInfo? mSetTopoProp = fD3dCtx?.FieldType.GetProperty("InputAssembler", AF)?.PropertyType.GetProperty("PrimitiveTopology", AF)?.GetSetMethod(true);
-            if (mSetTopoProp != null && (drawIndexedTopoTranspilerApplied || drawPrimitivesTopoTranspilerApplied || drawInstancedTopoTranspilerApplied))
-            {
-                harmony.Patch(mSetTopoProp, postfix: new HarmonyMethod(typeof(ClientDx11StateOpt), nameof(Post_InputAssembler_set_PrimitiveTopology)));
-                count++;
             }
         }
 
@@ -407,11 +314,6 @@ internal sealed partial class ClientDx11StateOpt
     private static void Post_GraphicsDevice_InvalidateDx11Cache()
     {
         InvalidateDx11BackendState();
-    }
-
-    private static void Post_InputAssembler_set_PrimitiveTopology()
-    {
-        dx11BoundTopology = -1;
     }
 
     internal static void SetConstantBuffersCached(object collection, GraphicsDevice device)
@@ -487,70 +389,6 @@ internal sealed partial class ClientDx11StateOpt
         }
         return list;
     }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void SetPrimitiveTopologyCached(GraphicsDevice device, PrimitiveType primitiveType)
-    {
-        int pt = (int)primitiveType;
-        if (ReferenceEquals(trackedGraphicsDevice, device) && dx11BoundTopology == pt)
-        {
-            SkippedTopologyBinds++;
-            return;
-        }
-
-        if (!ReferenceEquals(trackedGraphicsDevice, device))
-        {
-            InvalidateDx11BackendState();
-            AttachDeviceEvents(device);
-        }
-
-        gdSetRawPrimitiveTopology!(device, pt);
-        dx11BoundTopology = pt;
-    }
-
-    private static List<CodeInstruction> TranspilePlatformDrawTopology(IEnumerable<CodeInstruction> instructions, out bool applied)
-    {
-        applied = false;
-        var list = new List<CodeInstruction>(instructions);
-        FieldInfo? fD3dCtx = typeof(GraphicsDevice).GetField("_d3dContext", AF);
-        MethodInfo? mToTopo = typeof(GraphicsDevice).GetMethod("ToPrimitiveTopology", AF, null, new[] { typeof(PrimitiveType) }, null);
-        MethodInfo? mHelper = typeof(ClientDx11StateOpt).GetMethod(nameof(SetPrimitiveTopologyCached), AF);
-        if (fD3dCtx == null || mToTopo == null || mHelper == null) { return list; }
-
-        for (int i = 0; i <= list.Count - 6; i++)
-        {
-            if (list[i].opcode == OpCodes.Ldarg_0 &&
-                list[i + 1].opcode == OpCodes.Ldfld && Equals(list[i + 1].operand, fD3dCtx) &&
-                list[i + 2].opcode == OpCodes.Callvirt && list[i + 2].operand is MethodInfo mIa && mIa.Name == "get_InputAssembler" &&
-                list[i + 3].opcode == OpCodes.Ldarg_1 &&
-                list[i + 4].Calls(mToTopo) &&
-                list[i + 5].opcode == OpCodes.Callvirt && list[i + 5].operand is MethodInfo mSet && mSet.Name == "set_PrimitiveTopology")
-            {
-                var rep = new[]
-                {
-                    new CodeInstruction(OpCodes.Ldarg_0),
-                    new CodeInstruction(OpCodes.Ldarg_1),
-                    new CodeInstruction(OpCodes.Call, mHelper)
-                };
-                rep[0].labels.AddRange(list[i].labels);
-                list.RemoveRange(i, 6);
-                list.InsertRange(i, rep);
-                applied = true;
-                break;
-            }
-        }
-
-        return list;
-    }
-
-    private static IEnumerable<CodeInstruction> Transpile_GraphicsDevice_PlatformDrawIndexedPrimitives(IEnumerable<CodeInstruction> instructions)
-        => TranspilePlatformDrawTopology(instructions, out drawIndexedTopoTranspilerApplied);
-
-    private static IEnumerable<CodeInstruction> Transpile_GraphicsDevice_PlatformDrawPrimitives(IEnumerable<CodeInstruction> instructions)
-        => TranspilePlatformDrawTopology(instructions, out drawPrimitivesTopoTranspilerApplied);
-
-    private static IEnumerable<CodeInstruction> Transpile_GraphicsDevice_PlatformDrawInstancedPrimitives(IEnumerable<CodeInstruction> instructions)
-        => TranspilePlatformDrawTopology(instructions, out drawInstancedTopoTranspilerApplied);
 }
 #elif CLIENT
 using System.Reflection;

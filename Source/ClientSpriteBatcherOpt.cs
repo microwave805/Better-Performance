@@ -86,8 +86,10 @@ internal sealed partial class ClientSpriteBatcherOpt : ITurboModule
 
     private static MethodBase? trackedSpriteBatchEnd;
     private static MethodBase? trackedDrawBatch;
+    private static MethodBase? trackedFlushVertexArray;
     private static bool canFastSpriteBatchEnd;
     private static bool canFastDrawBatch;
+    private static bool canFastFlushVertexArray;
     private static bool flushTranspilerApplied;
     private static bool patched;
     private static int patchedCount;
@@ -127,12 +129,16 @@ internal sealed partial class ClientSpriteBatcherOpt : ITurboModule
             Type? batcherType = mgAsm.GetType("Microsoft.Xna.Framework.Graphics.SpriteBatcher");
             if (batcherType != null)
             {
+                MethodInfo? mFlush = batcherType.GetMethod("FlushVertexArray", AF, null, new[] { typeof(int), typeof(int), typeof(Effect), typeof(Texture) }, null);
+                trackedFlushVertexArray = mFlush;
+
                 MethodInfo? mDrawBatch = batcherType.GetMethod("DrawBatch", AF, null, new[] { typeof(SpriteSortMode), typeof(EffectPass) }, null);
                 if (mDrawBatch != null && HasVertexUploadBinding && batcherPackChunk != null &&
                     batcherGetDevice != null && batcherGetCount != null && batcherSetCount != null &&
                     batcherGetVertexArray != null && batcherSetVertexArray != null &&
                     batcherExtractSortKeys != null && batcherReorderItems != null &&
-                    PatchSafety.HasOnlyKnownPatches(mDrawBatch, PatchAllow.LuaCs))
+                    PatchSafety.HasOnlyKnownPatches(mDrawBatch, PatchAllow.LuaCs) &&
+                    PatchSafety.HasOnlyKnownPatches(mFlush, PatchAllow.None))
                 {
                     trackedDrawBatch = mDrawBatch;
                     harmony.Patch(mDrawBatch, prefix: new HarmonyMethod(typeof(ClientSpriteBatcherOpt), nameof(Pre_SpriteBatcher_DrawBatch)) { priority = Priority.Last });
@@ -141,15 +147,11 @@ internal sealed partial class ClientSpriteBatcherOpt : ITurboModule
 
                 RefreshPatchSafety();
 
-                if (!canFastDrawBatch && HasVertexUploadBinding)
+                if (!canFastDrawBatch && canFastFlushVertexArray && HasVertexUploadBinding && mFlush != null)
                 {
-                    MethodInfo? mFlush = batcherType.GetMethod("FlushVertexArray", AF, null, new[] { typeof(int), typeof(int), typeof(Effect), typeof(Texture) }, null);
-                    if (mFlush != null)
-                    {
-                        flushTranspilerApplied = false;
-                        harmony.Patch(mFlush, transpiler: new HarmonyMethod(typeof(ClientSpriteBatcherOpt), nameof(Transpile_SpriteBatcher_FlushVertexArray)));
-                        if (flushTranspilerApplied) { count++; }
-                    }
+                    flushTranspilerApplied = false;
+                    harmony.Patch(mFlush, transpiler: new HarmonyMethod(typeof(ClientSpriteBatcherOpt), nameof(Transpile_SpriteBatcher_FlushVertexArray)));
+                    if (flushTranspilerApplied) { count++; }
                 }
             }
 
@@ -169,7 +171,9 @@ internal sealed partial class ClientSpriteBatcherOpt : ITurboModule
     private static void RefreshPatchSafety()
     {
         canFastSpriteBatchEnd = PatchSafety.HasOnlyKnownPatches(trackedSpriteBatchEnd, PatchAllow.LuaCs);
-        canFastDrawBatch = PatchSafety.HasOnlyKnownPatches(trackedDrawBatch, PatchAllow.LuaCs);
+        canFastFlushVertexArray = PatchSafety.HasOnlyKnownPatches(trackedFlushVertexArray, PatchAllow.LuaCs | PatchAllow.BaroTurboTranspilers);
+        canFastDrawBatch = PatchSafety.HasOnlyKnownPatches(trackedDrawBatch, PatchAllow.LuaCs)
+            && PatchSafety.HasOnlyKnownPatches(trackedFlushVertexArray, PatchAllow.None);
         RefreshSubmitPatchSafety();
     }
 
@@ -254,8 +258,10 @@ internal sealed partial class ClientSpriteBatcherOpt : ITurboModule
 
         trackedSpriteBatchEnd = null;
         trackedDrawBatch = null;
+        trackedFlushVertexArray = null;
         canFastSpriteBatchEnd = false;
         canFastDrawBatch = false;
+        canFastFlushVertexArray = false;
         flushTranspilerApplied = false;
         ResetSubmitPatchState();
     }
@@ -683,7 +689,7 @@ internal sealed partial class ClientSpriteBatcherOpt : ITurboModule
         GraphicsDevice device, PrimitiveType primitiveType, VertexPositionColorTexture[] vertexData,
         int vertexOffset, int numVertices, short[] indexData, int indexOffset, int primitiveCount, VertexDeclaration vertexDeclaration)
     {
-        if (HasVertexUploadBinding && primitiveType == PrimitiveType.TriangleList &&
+        if (canFastFlushVertexArray && HasVertexUploadBinding && primitiveType == PrimitiveType.TriangleList &&
             vertexOffset == 0 && indexOffset == 0 &&
             primitiveCount > 0 && primitiveCount <= MaxBatchPrimitives &&
             numVertices > 0 && numVertices <= vertexData.Length)
@@ -699,6 +705,13 @@ internal sealed partial class ClientSpriteBatcherOpt : ITurboModule
 
     private static IEnumerable<CodeInstruction> Transpile_SpriteBatcher_FlushVertexArray(IEnumerable<CodeInstruction> instructions)
     {
+        flushTranspilerApplied = false;
+        if (!PatchSafety.HasOnlyKnownPatches(trackedFlushVertexArray, PatchAllow.LuaCs | PatchAllow.BaroTurboTranspilers))
+        {
+            canFastFlushVertexArray = false;
+            return instructions;
+        }
+
         var list = new List<CodeInstruction>(instructions);
         MethodInfo? mHelper = typeof(ClientSpriteBatcherOpt).GetMethod(nameof(DrawSpritesStaticIndexBuffer), AF);
         if (mHelper == null) { return list; }
