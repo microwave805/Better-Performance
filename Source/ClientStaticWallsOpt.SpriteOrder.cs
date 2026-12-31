@@ -11,6 +11,10 @@ internal sealed partial class ClientStaticWallsOpt
 {
     private readonly record struct Bounds(float Left, float Top, float Right, float Bottom)
     {
+        public static readonly Bounds Everywhere = new(float.NegativeInfinity, float.NegativeInfinity, float.PositiveInfinity, float.PositiveInfinity);
+
+        public bool IsSomewhere => Left <= Right && Top <= Bottom;
+
         public static Bounds Of(in BatchSprite sprite)
         {
             return Of(sprite.TopLeft.Position, sprite.TopRight.Position, sprite.BottomLeft.Position, sprite.BottomRight.Position);
@@ -134,10 +138,12 @@ internal sealed partial class ClientStaticWallsOpt
                     texture = IdOf(lastTexture!);
                 }
 
-                int x0 = Cell((room[i].Left - left) * across, Columns);
-                int x1 = Cell((room[i].Right - left) * across, Columns);
-                int y0 = Cell((room[i].Top - top) * down, Rows);
-                int y1 = Cell((room[i].Bottom - top) * down, Rows);
+                // [Karto] Broken physics can leave a sprite at NaN. Nobody sees it, but it still needs a place in the order.
+                Bounds area = room[i].IsSomewhere ? room[i] : Bounds.Everywhere;
+                int x0 = Cell((area.Left - left) * across, Columns);
+                int x1 = Cell((area.Right - left) * across, Columns);
+                int y0 = Cell((area.Top - top) * down, Rows);
+                int y1 = Cell((area.Bottom - top) * down, Rows);
                 int below = fixedPoint;
 
                 for (int y = y0; y <= y1; y++)
